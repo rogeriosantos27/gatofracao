@@ -7,7 +7,7 @@ import { NPC, Chest } from './types';
 
 export const INITIAL_NPCS: NPC[] = [
   {
-    nome: 'Totem Guia 💡',
+    nome: 'Totem Guia',
     x: 30 * 48,
     y: 16 * 48,
     color: '#eab308',

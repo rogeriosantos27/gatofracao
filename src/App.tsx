@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Sparkles, Trophy, Play, Info, RotateCcw, Volume2, VolumeX, Flame, Pause, Maximize, Minimize } from 'lucide-react';
+import { SacredScrollIcon } from './components/GameIcons';
 import { MapManager } from './map';
 import { Som } from './sound';
 import { GameHUD } from './components/GameHUD';
@@ -13,7 +13,13 @@ import { DialogueBox } from './components/DialogueBox';
 import { MinijogoScreen } from './components/MinijogoScreen';
 import { GameCanvas } from './components/GameCanvas';
 import { TouchControls } from './components/TouchControls';
-import { GameState, Player, NPC, Chest, Particle } from './types';
+import { TitleScreen } from './components/TitleScreen';
+import { VictoryScreen } from './components/VictoryScreen';
+import { PauseModal } from './components/PauseModal';
+import { HelpModal } from './components/HelpModal';
+import { OrientationBanner } from './components/OrientationBanner';
+import { SceneTransition, TransitionBannerInfo } from './components/SceneTransition';
+import { GameState, Player, NPC, Chest, Particle, BiomeType } from './types';
 import { INITIAL_NPCS, INITIAL_CHESTS } from './data';
 
 export default function App() {
@@ -23,10 +29,46 @@ export default function App() {
   const [showHelp, setShowHelp] = useState(false);
   const [showPause, setShowPause] = useState(false);
   const [notification, setNotification] = useState<string | null>(null);
+  const notificationTimerRef = useRef<NodeJS.Timeout | null>(null);
   const [isPortrait, setIsPortrait] = useState(false);
   const [isTouch, setIsTouch] = useState(false);
   const [virtualDir, setVirtualDir] = useState<{ x: number; y: number } | null>(null);
   const [isFullscreenFill, setIsFullscreenFill] = useState(false);
+  const [nearInteraction, setNearInteraction] = useState<{ active: boolean; label: string }>({ active: false, label: 'FALAR' });
+
+  // Cinematic Japanese Screen Transition State (Byōbu sliding screens)
+  const [transitionState, setTransitionState] = useState<{
+    phase: 'idle' | 'in' | 'swap' | 'out';
+    bannerInfo?: TransitionBannerInfo | null;
+  }>({ phase: 'idle' });
+  const transitionTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const transitionTo = useCallback((
+    targetState: GameState,
+    onSwap?: () => void,
+    bannerInfo?: TransitionBannerInfo | null
+  ) => {
+    if (transitionTimerRef.current) clearTimeout(transitionTimerRef.current);
+
+    // 1. Phase IN: Byōbu screens slide closed in 320ms
+    setTransitionState({ phase: 'in', bannerInfo });
+
+    transitionTimerRef.current = setTimeout(() => {
+      // 2. Phase SWAP: Occurs in blind spot behind closed Byōbu
+      setTransitionState({ phase: 'swap', bannerInfo });
+      if (onSwap) onSwap();
+      setGameState(targetState);
+
+      // 3. Phase OUT: Byōbu screens slide open in 320ms
+      transitionTimerRef.current = setTimeout(() => {
+        setTransitionState({ phase: 'out', bannerInfo });
+
+        transitionTimerRef.current = setTimeout(() => {
+          setTransitionState({ phase: 'idle', bannerInfo: null });
+        }, 320);
+      }, 80);
+    }, 320);
+  }, []);
 
   // Global prevention of context menus, text selection, and long-press page config triggers
   useEffect(() => {
@@ -92,9 +134,9 @@ export default function App() {
     setIsFullscreenFill(nextState);
 
     if (nextState) {
-      setNotification('⛶ Modo Tela Cheia: Toda a tela preenchida sem cortes!');
+      setNotification('Modo Tela Cheia: Toda a tela preenchida sem cortes!');
     } else {
-      setNotification('⊡ Modo Ajuste: Moldura clássica ativada!');
+      setNotification('Modo Ajuste: Moldura clássica ativada!');
     }
 
     try {
@@ -177,10 +219,14 @@ export default function App() {
 
   // Show a beautifully animated slide-in notification
   const showNotificationMessage = (msg: string) => {
+    if (notificationTimerRef.current) {
+      clearTimeout(notificationTimerRef.current);
+    }
     setNotification(msg);
-    setTimeout(() => {
+    notificationTimerRef.current = setTimeout(() => {
       setNotification(null);
-    }, 4500);
+      notificationTimerRef.current = null;
+    }, 4200);
   };
 
   // Sound control
@@ -216,18 +262,19 @@ export default function App() {
   };
 
   // We can track a direct player inventory of potions
+  const [defeatedChampions, setDefeatedChampions] = useState<BiomeType[]>([]);
   const [potionsCount, setPotionsCount] = useState(2);
 
   const triggerUsePotion = () => {
     if (potionsCount > 0) {
       if (player.hp >= player.maxHp) {
-        showNotificationMessage('Sua energia já está completamente cheia! 💪');
+        showNotificationMessage('Sua energia vital já está completamente cheia!');
         return;
       }
       setPotionsCount((prev) => prev - 1);
       setPlayer((p) => ({ ...p, hp: Math.min(p.maxHp, p.hp + 35) }));
       Som.coleta();
-      showNotificationMessage('Você usou uma Poção de Cura! Recuperou +35 de Energia! 💚');
+      showNotificationMessage('Você usou uma Poção de Cura! Recuperou +35 de Energia!');
 
       // green healing sparks
       const sparks: Particle[] = [];
@@ -248,7 +295,7 @@ export default function App() {
       }
       setParticles((prev) => [...prev, ...sparks]);
     } else {
-      showNotificationMessage('Nenhuma poção restante no inventário! Procure pelos baús na ilha! 📦');
+      showNotificationMessage('Nenhuma poção restante no inventário! Procure pelos baús na ilha.');
     }
   };
 
@@ -289,20 +336,37 @@ export default function App() {
     if (!activeNpc) return;
 
     if (activeNpc.biome === 'VILA') {
-      setGameState('EXPLORACAO');
-      setActiveNpc(null);
+      transitionTo('EXPLORACAO', () => setActiveNpc(null));
       return;
     }
 
     // Guard final boss entry
-    if (activeNpc.biome === 'LAVA' && player.cristais < 6) {
-      setGameState('EXPLORACAO');
-      showNotificationMessage('A barreira vulcânica exige as outras 6 Medalhas de Campeão! 🌋🏅');
-      Som.danoSofrido();
+    if (activeNpc.biome === 'LAVA' && defeatedChampions.filter((b) => b !== 'LAVA').length < 6) {
+      transitionTo('EXPLORACAO', () => {
+        showNotificationMessage('A barreira vulcânica exige os outros 6 Pergaminhos de Campeão!');
+        Som.danoSofrido();
+      });
       return;
     }
 
-    setGameState('MINIJOGO');
+    const sportName =
+      activeNpc.biome === 'BAMBU' ? 'Tênis de Mesa'
+      : activeNpc.biome === 'NEVE' ? 'Escalada da Fenda'
+      : activeNpc.biome === 'DESERTO' ? 'Arco e Flecha'
+      : activeNpc.biome === 'PALACIO_AGUA' ? 'Natação Artística'
+      : activeNpc.biome === 'CIDADE_SKATE' ? 'Skate Street'
+      : activeNpc.biome === 'LAGO_LOTUS' ? 'Corrida de Velocidade'
+      : activeNpc.biome === 'LAVA' ? 'Rugby Vulcânico' : 'Desafio Esportivo';
+
+    transitionTo(
+      'MINIJOGO',
+      undefined,
+      {
+        title: `ARENA: ${sportName.toUpperCase()}`,
+        subtitle: `${activeNpc.nome} aguarda na quadra sagrada`,
+        badge: `PROVÍNCIA ${activeNpc.biome}`,
+      }
+    );
   };
 
   const handleVictory = () => {
@@ -311,32 +375,49 @@ export default function App() {
     Som.vitoria();
     const isFinalBoss = activeNpc.biome === 'LAVA';
 
+    // Add champion to defeated list if not already there
+    let nextDefeated = [...defeatedChampions];
+    if (!nextDefeated.includes(activeNpc.biome)) {
+      nextDefeated.push(activeNpc.biome);
+      setDefeatedChampions(nextDefeated);
+    }
+
     if (isFinalBoss) {
       setPlayer((prev) => ({ ...prev, cristais: 7 }));
-      setGameState('WIN_GAME');
+      transitionTo('WIN_GAME', () => setActiveNpc(null));
     } else {
-      setPlayer((prev) => ({ ...prev, cristais: Math.min(6, prev.cristais + 1), level: prev.level + 1 }));
-      setGameState('EXPLORACAO');
-      showNotificationMessage(`Incrível! Você derrotou ${activeNpc.nome} e conquistou a Medalha da ilha! 🏆✨`);
+      setPlayer((prev) => ({
+        ...prev,
+        cristais: nextDefeated.length,
+        level: prev.level + 1,
+      }));
+      transitionTo('EXPLORACAO', () => {
+        if (nextDefeated.length === 6 && !nextDefeated.includes('LAVA')) {
+          showNotificationMessage('PORTAL ABERTO: Você reuniu os 6 Pergaminhos! O desafio do Oni Supremo aguarda no vulcão!');
+        } else {
+          showNotificationMessage(`Vitória espetacular contra ${activeNpc.nome}! Conquistou o Pergaminho Sagrado de ${activeNpc.biome}!`);
+        }
+        setActiveNpc(null);
+      });
     }
-    setActiveNpc(null);
   };
 
   const handleDefeat = (damageTaken: number) => {
     const nextHp = player.hp - damageTaken;
     if (nextHp <= 0) {
-      // Full respawn at village center
-      setPlayer((prev) => ({
-        ...prev,
-        hp: 100,
-        x: 30 * 48,
-        y: 18 * 48,
-      }));
-      setPotionsCount(2); // replenishment
-      setGameState('EXPLORACAO');
-      showNotificationMessage('Sua energia esgotou! Você descansou na Vila Central e recuperou as forças... 🌸🩹');
-      Som.danoSofrido();
-      setActiveNpc(null);
+      // Full respawn at village center with Byōbu transition
+      transitionTo('EXPLORACAO', () => {
+        setPlayer((prev) => ({
+          ...prev,
+          hp: 100,
+          x: 30 * 48,
+          y: 18 * 48,
+        }));
+        setPotionsCount(2); // replenishment
+        showNotificationMessage('Sua energia esgotou! Você descansou na Vila Central e recuperou todas as forças.');
+        Som.danoSofrido();
+        setActiveNpc(null);
+      });
     } else {
       setPlayer((prev) => ({ ...prev, hp: nextHp }));
     }
@@ -344,40 +425,43 @@ export default function App() {
 
   const handleRestartGame = () => {
     Som.click();
-    setPlayer({
-      x: 30 * 48,
-      y: 18 * 48,
-      width: 32,
-      height: 32,
-      speed: 220,
-      hp: 100,
-      maxHp: 100,
-      level: 1,
-      cristais: 0,
-      andando: false,
-      direcao: 'down',
-      timerPasso: 0,
-      timerAnimacao: 0,
+    transitionTo('MENU', () => {
+      setPlayer({
+        x: 30 * 48,
+        y: 18 * 48,
+        width: 32,
+        height: 32,
+        speed: 220,
+        hp: 100,
+        maxHp: 100,
+        level: 1,
+        cristais: 0,
+        andando: false,
+        direcao: 'down',
+        timerPasso: 0,
+        timerAnimacao: 0,
+      });
+      setChests(INITIAL_CHESTS);
+      setPotionsCount(2);
+      setDefeatedChampions([]);
+      setActiveNpc(null);
     });
-    setChests(INITIAL_CHESTS);
-    setPotionsCount(2);
-    setGameState('MENU');
-    setActiveNpc(null);
   };
 
   // Support spacebar to skip menu screen
   useEffect(() => {
     const handleMenuSkip = (e: KeyboardEvent) => {
-      if (gameState === 'MENU' && (e.key === ' ' || e.key === 'Enter')) {
+      if (gameState === 'MENU' && (e.key === ' ' || e.key === 'Enter') && transitionState.phase === 'idle') {
         Som.garantirContexto();
         Som.click();
-        setGameState('EXPLORACAO');
-        showNotificationMessage('Explore a ilha, abra baús e fale com os Campeões dos Esportes! 🧭🗺️');
+        transitionTo('EXPLORACAO', () => {
+          showNotificationMessage('Explore a ilha, abra baús e dispute os ralis com os Campeões dos Esportes!');
+        });
       }
     };
     window.addEventListener('keydown', handleMenuSkip);
     return () => window.removeEventListener('keydown', handleMenuSkip);
-  }, [gameState]);
+  }, [gameState, transitionState.phase, transitionTo]);
 
   return (
     <div
@@ -388,12 +472,15 @@ export default function App() {
       {/* Background visual graphics */}
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-slate-900 via-slate-950 to-black pointer-events-none" />
 
-      {/* Main Screen container with unified, adaptive scaling */}
+      {/* Discrete Shinto Orientation Advice for Portrait Touch Phones */}
+      <OrientationBanner isPortrait={isPortrait} isTouch={isTouch} />
+
+      {/* Main Screen container with authentic Japanese Arcade Cabinet styling */}
       <div
         className={`relative w-full h-full ${
           isFullscreenFill
             ? 'max-w-none max-h-none border-0 rounded-none ring-0 shadow-none'
-            : 'aspect-[16/9] border-2 sm:border-4 md:border-6 border-red-700 rounded sm:rounded-lg shadow-2xl ring-1 sm:ring-2 ring-amber-400'
+            : 'aspect-[16/9] game-frame-wood border-4 sm:border-6 border-amber-800/90 rounded-2xl shadow-[0_24px_70px_rgba(0,0,0,0.95)] ring-1 ring-amber-500/40'
         } bg-black overflow-hidden flex flex-col justify-between`}
         style={
           isFullscreenFill
@@ -405,131 +492,59 @@ export default function App() {
               }
         }
       >
+        {/* Japanese Brass Corner Motifs on Cabinet Frame (when not full bleed) */}
+        {!isFullscreenFill && (
+          <>
+            <div className="absolute top-1.5 left-1.5 w-6 h-6 border-t-2 border-l-2 border-amber-300 pointer-events-none z-50 opacity-90" />
+            <div className="absolute top-1.5 right-1.5 w-6 h-6 border-t-2 border-r-2 border-amber-300 pointer-events-none z-50 opacity-90" />
+            <div className="absolute bottom-1.5 left-1.5 w-6 h-6 border-b-2 border-l-2 border-amber-300 pointer-events-none z-50 opacity-90" />
+            <div className="absolute bottom-1.5 right-1.5 w-6 h-6 border-b-2 border-r-2 border-amber-300 pointer-events-none z-50 opacity-90" />
+          </>
+        )}
         
-        {/* State Machine screens */}
+        {/* Title / Opening Screen */}
         {gameState === 'MENU' && (
-          <div className="absolute inset-0 bg-gradient-to-b from-indigo-950 via-slate-900 to-red-950 flex flex-col justify-between p-4 sm:p-8 text-center z-50 select-none">
-            {/* Ambient snow background simulation */}
-            <div className="absolute inset-0 pointer-events-none opacity-40 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-amber-500/10 via-transparent to-transparent" />
-
-            <div className="mt-4 sm:mt-12 space-y-2 sm:space-y-4">
-              <motion.div
-                initial={{ y: -30, opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
-                className="inline-flex items-center gap-1.5 sm:gap-2 bg-amber-500/15 border border-amber-400/30 px-2 sm:px-3 py-0.5 sm:py-1 rounded-full text-amber-400 text-[8px] sm:text-[10px] font-bold tracking-widest font-mono"
-              >
-                <Sparkles size={11} className="animate-spin text-amber-400" /> ROGERIO SANTOS
-              </motion.div>
-
-              <motion.h1
-                initial={{ scale: 0.9, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                transition={{ delay: 0.2 }}
-                className="text-sm xs:text-base sm:text-2xl md:text-3xl font-extrabold tracking-wider text-yellow-400 font-mono drop-shadow-[0_4px_6px_rgba(0,0,0,0.8)]"
-              >
-                ILHA DOS CAMPEÕES DE FRAÇÃO 🐾
-              </motion.h1>
-
-              <p className="text-[7.5px] xs:text-[8.5px] sm:text-xs text-slate-300 max-w-xs sm:max-w-md mx-auto leading-relaxed font-mono">
-                Aprenda simplificação, soma com denominadores iguais e frações com MMC enfrentando os campeões esportivos lendários!
-              </p>
-            </div>
-
-            {/* Menu Controls */}
-            <div className="mb-4 sm:mb-8 space-y-2 sm:space-y-3">
-              <motion.button
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                onClick={() => {
-                  Som.garantirContexto();
-                  Som.click();
-                  setGameState('EXPLORACAO');
-                  showNotificationMessage('Bem-vindo à Ilha! Encontre os 7 Campeões Sagrados!');
-                }}
-                className="px-5 sm:px-8 py-2.5 sm:py-3.5 bg-red-700 hover:bg-red-600 border-2 border-amber-400 text-white font-bold text-[10px] sm:text-xs rounded shadow-lg transition-transform hover:shadow-red-950 cursor-pointer inline-flex items-center gap-2 font-mono tracking-wider active:scale-95"
-                style={{ minHeight: '44px' }}
-              >
-                <Play size={13} className="fill-white" /> JOGAR AGORA
-              </motion.button>
-
-              <div className="text-[7.5px] sm:text-[9px] text-amber-300 font-mono">
-                {isTouch ? '🐾 Toque para iniciar a aventura' : 'Dica: Você também pode usar [ESPAÇO]'}
-              </div>
-
-              <div className="flex flex-wrap justify-center gap-2 sm:gap-4 text-[8.5px] sm:text-[10px] text-slate-400 font-mono pt-1">
-                <button 
-                  onClick={() => setShowHelp(true)} 
-                  className="hover:text-slate-200 transition-colors cursor-pointer flex items-center gap-1.5 px-2 py-1 rounded bg-slate-900/60 border border-slate-800"
-                >
-                  <Info size={11} /> Como Jogar
-                </button>
-                <button 
-                  onClick={toggleFillScreen} 
-                  className="hover:text-amber-300 transition-colors cursor-pointer flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-500/10 border border-amber-500/50 text-amber-300 font-bold"
-                  title="Aumentar e Preencher Toda a Tela (Horizontal)"
-                >
-                  {isFullscreenFill ? <Minimize size={11} /> : <Maximize size={11} />}
-                  <span>{isFullscreenFill ? 'Ajustar' : '⛶ Preencher Tela'}</span>
-                </button>
-                <button 
-                  onClick={handleToggleSound} 
-                  className="hover:text-slate-200 transition-colors cursor-pointer flex items-center gap-1.5 px-2 py-1 rounded bg-slate-900/60 border border-slate-800"
-                >
-                  {soundMuted ? <VolumeX size={11} /> : <Volume2 size={11} />} Som
-                </button>
-              </div>
-            </div>
-
-            {/* Bottom Spacer */}
-            <div className="h-2" />
-          </div>
+          <TitleScreen
+            onStart={() => {
+              Som.garantirContexto();
+              Som.click();
+              transitionTo('EXPLORACAO', () => {
+                showNotificationMessage('Bem-vindo à Ilha! Encontre os 7 Campeões Sagrados!');
+              });
+            }}
+            onOpenHelp={() => setShowHelp(true)}
+            onToggleFullscreen={toggleFillScreen}
+            isFullscreen={isFullscreenFill}
+            onToggleSound={handleToggleSound}
+            soundMuted={soundMuted}
+            isTouch={isTouch}
+          />
         )}
 
-        {/* WIN_GAME Screen */}
+        {/* WIN_GAME Screen (Cerimônia no Grande Santuário da Ilha) */}
         {gameState === 'WIN_GAME' && (
-          <div className="absolute inset-0 bg-gradient-to-b from-yellow-950 via-slate-900 to-emerald-950 flex flex-col justify-between p-4 sm:p-8 text-center z-50 select-none font-mono">
-            <div className="mt-4 sm:mt-12 space-y-2 sm:space-y-4">
-              <motion.div
-                animate={{ scale: [1, 1.1, 1] }}
-                transition={{ repeat: Infinity, duration: 2 }}
-                className="inline-flex justify-center text-yellow-400"
-              >
-                <Trophy className="w-8 h-8 sm:w-12 sm:h-12 drop-shadow-[0_4px_12px_rgba(250,204,21,0.5)] fill-yellow-400/20" />
-              </motion.div>
-
-              <h1 className="text-sm sm:text-2xl font-black text-yellow-400 tracking-widest uppercase">
-                GRANDE CAMPEÃO DA ILHA! 🏅👑
-              </h1>
-
-              <p className="text-[8px] sm:text-xs text-slate-200 max-w-xs sm:max-w-md mx-auto leading-relaxed">
-                Parabéns! Você resolveu com maestria todos os desafios de frações dos deuses e unificou a paz e a sabedoria em toda a Champion Island!
-              </p>
-            </div>
-
-            <button
-              onClick={handleRestartGame}
-              className="px-4 sm:px-6 py-2 bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-[10px] sm:text-xs rounded border border-yellow-400 cursor-pointer shadow-lg mx-auto inline-flex items-center gap-2 transition-transform hover:scale-105 active:scale-95 mb-4"
-            >
-              <RotateCcw size={12} /> JOGAR NOVAMENTE
-            </button>
-
-            <div className="text-[7px] sm:text-[8px] text-slate-500 tracking-wider mb-2">
-              Obrigado por completar o Fraction Champion Island! 🐾
-            </div>
-          </div>
+          <VictoryScreen
+            player={player}
+            defeatedChampions={defeatedChampions}
+            potionsCount={potionsCount}
+            onRestart={handleRestartGame}
+          />
         )}
 
         {/* Dialog / Chat Box overlay */}
-        {gameState === 'DIALOGO' && activeNpc && (
-          <DialogueBox
-            npc={activeNpc}
-            onComplete={handleStartCombat}
-            onClose={() => {
-              setGameState('EXPLORACAO');
-              setActiveNpc(null);
-            }}
-          />
-        )}
+        <AnimatePresence>
+          {gameState === 'DIALOGO' && activeNpc && (
+            <DialogueBox
+              key={activeNpc.id}
+              npc={activeNpc}
+              onComplete={handleStartCombat}
+              onClose={() => {
+                setGameState('EXPLORACAO');
+                setActiveNpc(null);
+              }}
+            />
+          )}
+        </AnimatePresence>
 
         {/* Fraction Battle Arena */}
         {gameState === 'MINIJOGO' && activeNpc && (
@@ -540,8 +555,9 @@ export default function App() {
             onVictory={handleVictory}
             onDefeat={handleDefeat}
             onClose={() => {
-              setGameState('EXPLORACAO');
-              setActiveNpc(null);
+              transitionTo('EXPLORACAO', () => {
+                setActiveNpc(null);
+              });
             }}
             onCreateExplosion={(x, y, color) => {
               const explosionSparks: Particle[] = [];
@@ -566,17 +582,17 @@ export default function App() {
           />
         )}
 
-        {/* Floating notifications */}
+        {/* Floating imperial announcement banner (centered to never collide with MiniMap or Vitality meter) */}
         <AnimatePresence>
           {notification && (
             <motion.div
-              initial={{ x: 100, opacity: 0 }}
-              animate={{ x: 0, opacity: 1 }}
-              exit={{ x: 100, opacity: 0 }}
-              className="absolute top-14 sm:top-18 right-4 bg-slate-900 border-l-4 border-yellow-500 text-slate-200 px-3 sm:px-4 py-1.5 sm:py-2.5 rounded text-[8px] sm:text-[10px] font-mono shadow-lg z-50 flex items-center gap-1.5 sm:gap-2 max-w-[200px] sm:max-w-xs"
+              initial={{ y: -25, opacity: 0, scale: 0.95 }}
+              animate={{ y: 0, opacity: 1, scale: 1 }}
+              exit={{ y: -20, opacity: 0, scale: 0.95 }}
+              className="absolute top-14 sm:top-16 left-1/2 -translate-x-1/2 game-hud-plaque border-2 border-amber-400 text-amber-100 px-4 py-2 rounded-2xl text-[10px] sm:text-[11.5px] font-dialogue font-semibold tracking-wide shadow-[0_12px_36px_rgba(0,0,0,0.95)] z-50 flex items-center gap-2 max-w-[280px] xs:max-w-xs sm:max-w-md pointer-events-none text-center"
             >
-              <span>🔔</span>
-              <span>{notification}</span>
+              <SacredScrollIcon size={16} className="text-amber-300 shrink-0" />
+              <span className="leading-snug">{notification}</span>
             </motion.div>
           )}
         </AnimatePresence>
@@ -589,6 +605,7 @@ export default function App() {
             playerLevel={player.level}
             playerCristais={player.cristais}
             pocoes={potionsCount}
+            defeatedChampions={defeatedChampions}
             onUsePotion={triggerUsePotion}
             onOpenHelp={() => setShowHelp(true)}
             onOpenPause={() => setShowPause(true)}
@@ -618,11 +635,13 @@ export default function App() {
           fillScreen={isFullscreenFill}
           onAddPotions={(q) => {
             setPotionsCount((prev) => prev + q);
-            showNotificationMessage(`Encontrou +${q} Poção(ões) no Baú! 🧪✨ Recarregou energia!`);
+            showNotificationMessage(`Encontrou +${q} Poção(ões) no Baú! Energia restaurada!`);
           }}
+          defeatedChampions={defeatedChampions}
+          onInteractionAvailabilityChange={(active, label) => setNearInteraction({ active, label })}
         />
 
-        {/* Modern, high-performance Touch Controls (D-Pad + ESC + Action Buttons A & B) */}
+        {/* Touch Controls (D-Pad + ESC + Action Buttons A & B) */}
         {(gameState === 'EXPLORACAO' || gameState === 'DIALOGO') && (isTouch || isMobile) && (
           <TouchControls
             onDirectionChange={(dir) => setVirtualDir(dir)}
@@ -634,208 +653,48 @@ export default function App() {
             playerHp={player.hp}
             playerMaxHp={player.maxHp}
             disabled={gameState === 'DIALOGO'}
+            isNearInteraction={nearInteraction.active}
+            interactionLabel={nearInteraction.label}
           />
         )}
 
-        {/* Pause Modal (Menu de Pausa / ESC para tablets e celulares) */}
-        <AnimatePresence>
-          {showPause && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 z-50 select-none font-mono"
-              onClick={() => setShowPause(false)}
-            >
-              <div 
-                className="w-full max-w-md bg-slate-900 border-2 border-amber-500 rounded-lg p-4 sm:p-6 relative shadow-[0_12px_40px_rgba(0,0,0,0.9)] ring-4 ring-amber-500/20"
-                onClick={(e) => e.stopPropagation()}
-              >
-                {/* Close X button in top right */}
-                <button
-                  type="button"
-                  onClick={() => setShowPause(false)}
-                  className="absolute top-3 right-3 text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 w-7 h-7 rounded flex items-center justify-center cursor-pointer transition-colors"
-                >
-                  ✕
-                </button>
+        {/* Pause Modal (Menu de Pausa e Configurações em Madeira Nobre e Washi) */}
+        <PauseModal
+          isOpen={showPause}
+          onClose={() => setShowPause(false)}
+          onResume={() => {
+            Som.click();
+            setShowPause(false);
+          }}
+          onToggleFullscreen={toggleFillScreen}
+          isFullscreen={isFullscreenFill}
+          onOpenHelp={() => {
+            Som.click();
+            setShowPause(false);
+            setShowHelp(true);
+          }}
+          onToggleSound={handleToggleSound}
+          soundMuted={soundMuted}
+          onRestartGame={() => {
+            setShowPause(false);
+            handleRestartGame();
+          }}
+          player={player}
+          potionsCount={potionsCount}
+          defeatedChampions={defeatedChampions}
+        />
 
-                <h3 className="text-xs sm:text-base font-black text-yellow-400 mb-3 tracking-wider text-center border-b border-slate-800 pb-2.5 flex items-center justify-center gap-2">
-                  <Pause size={14} className="fill-amber-400" />
-                  <span>JOGO PAUSADO [ESC]</span>
-                </h3>
+        {/* Instructions / Guia do Campeão Modal */}
+        <HelpModal
+          isOpen={showHelp}
+          onClose={() => {
+            Som.click();
+            setShowHelp(false);
+          }}
+        />
 
-                {/* Hero Status Card */}
-                <div className="bg-slate-950/80 border border-slate-800 rounded p-2.5 mb-3.5 grid grid-cols-2 gap-2 text-[8px] sm:text-[9.5px]">
-                  <div>
-                    <span className="text-slate-400 block text-[7px] sm:text-[8px]">HERÓI</span>
-                    <strong className="text-white">LUCKY 🐾 (Nv. {player.level})</strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block text-[7px] sm:text-[8px]">ENERGIA</span>
-                    <strong className="text-emerald-400">{player.hp}/{player.maxHp} HP</strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block text-[7px] sm:text-[8px]">MEDALHAS</span>
-                    <strong className="text-yellow-400">{player.cristais}/7 Sagradas</strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block text-[7px] sm:text-[8px]">POÇÕES</span>
-                    <strong className="text-emerald-300">{potionsCount} restantes</strong>
-                  </div>
-                </div>
-
-                {/* Pause Action Buttons */}
-                <div className="space-y-2 mb-3.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      Som.click();
-                      setShowPause(false);
-                    }}
-                    className="w-full py-2.5 bg-red-700 hover:bg-red-600 text-white font-bold text-[10px] sm:text-xs rounded border border-amber-400 cursor-pointer transition-transform hover:scale-[1.01] active:scale-95 shadow flex items-center justify-center gap-2"
-                    style={{ minHeight: '42px' }}
-                  >
-                    <Play size={12} className="fill-white" /> CONTINUAR JOGO
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={toggleFillScreen}
-                    className={`w-full py-2 font-bold text-[9px] sm:text-[11px] rounded border cursor-pointer transition-colors flex items-center justify-center gap-2 active:scale-95 ${
-                      isFullscreenFill
-                        ? 'bg-amber-600/30 hover:bg-amber-600/40 text-amber-200 border-amber-500 shadow-md'
-                        : 'bg-indigo-950/80 hover:bg-indigo-900 text-indigo-200 border-indigo-500/80'
-                    }`}
-                    style={{ minHeight: '38px' }}
-                  >
-                    {isFullscreenFill ? <Minimize size={12} /> : <Maximize size={12} />}
-                    <span>{isFullscreenFill ? 'AJUSTAR PROPORÇÃO (MOLDURA)' : '⛶ PREENCHER TODA A TELA (HORIZONTAL)'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      Som.click();
-                      setShowPause(false);
-                      setShowHelp(true);
-                    }}
-                    className="w-full py-2 bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-[9px] sm:text-[11px] rounded border border-slate-700 cursor-pointer transition-colors flex items-center justify-center gap-2 active:scale-95"
-                    style={{ minHeight: '38px' }}
-                  >
-                    <Info size={12} /> COMO JOGAR & GUIA FRACIONÁRIO
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleToggleSound}
-                    className="w-full py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-[9px] sm:text-[11px] rounded border border-slate-700 cursor-pointer transition-colors flex items-center justify-center gap-2 active:scale-95"
-                    style={{ minHeight: '38px' }}
-                  >
-                    {soundMuted ? <VolumeX size={12} /> : <Volume2 size={12} />}
-                    <span>ÁUDIO: {soundMuted ? 'DESLIGADO' : 'LIGADO'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowPause(false);
-                      handleRestartGame();
-                    }}
-                    className="w-full py-2 bg-slate-900 hover:bg-rose-950/60 text-slate-400 hover:text-rose-300 font-bold text-[8.5px] sm:text-[10px] rounded border border-slate-800 hover:border-rose-900 cursor-pointer transition-colors flex items-center justify-center gap-1.5 active:scale-95"
-                    style={{ minHeight: '36px' }}
-                  >
-                    <RotateCcw size={11} /> VOLTAR AO MENU INICIAL
-                  </button>
-                </div>
-
-                {/* Tablet Quick Tips */}
-                <div className="bg-amber-500/10 border border-amber-500/20 rounded p-2.5 text-[7px] sm:text-[8px] text-amber-300/90 leading-relaxed">
-                  <div className="font-bold mb-1 text-amber-400">💡 Controles em Tablets e Celulares:</div>
-                  <ul className="space-y-0.5 list-disc list-inside">
-                    <li><strong>Toque na tela:</strong> Toque onde quiser e o Lucky anda até lá automaticamente!</li>
-                    <li><strong>Controles Virtuais:</strong> Joystick na esquerda, [A] para falar/interagir e [B] para curar.</li>
-                    <li><strong>Botão [ESC]:</strong> Toque no botão [ESC] na tela para pausar ou sair sem teclado físico!</li>
-                  </ul>
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Instructions overlay modal */}
-        <AnimatePresence>
-          {showHelp && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 z-50 select-none font-mono"
-              onClick={() => setShowHelp(false)}
-            >
-              <div 
-                className="w-full max-w-md bg-slate-900 border-2 border-amber-500 rounded p-4 sm:p-5 relative"
-                onClick={(e) => e.stopPropagation()}
-              >
-                {/* Close X button in top right corner */}
-                <button
-                  type="button"
-                  onClick={() => setShowHelp(false)}
-                  className="absolute top-3 right-3 text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 w-7 h-7 rounded flex items-center justify-center cursor-pointer transition-colors"
-                >
-                  ✕
-                </button>
-
-                <h3 className="text-xs sm:text-sm font-bold text-yellow-400 mb-3 tracking-wider text-center border-b border-slate-800 pb-2">
-                  🎮 GUIA DO CAMPEÃO FRACIONÁRIO
-                </h3>
-                
-                <div className="space-y-2 sm:space-y-3 text-[8px] sm:text-[10px] text-slate-300 leading-relaxed mb-4 sm:mb-5">
-                  <div className="flex items-start gap-2">
-                    <span className="bg-slate-950 px-1 py-0.5 rounded text-amber-300 border border-slate-800 font-bold whitespace-nowrap">W,A,S,D / Setas</span>
-                    <span>Andar pela ilha e cruzar as pontes.</span>
-                  </div>
-
-                  <div className="flex items-start gap-2">
-                    <span className="bg-slate-950 px-1 py-0.5 rounded text-amber-300 border border-slate-800 font-bold whitespace-nowrap">ESPAÇO / [A]</span>
-                    <span>Conversar com Campeões e abrir Diálogos.</span>
-                  </div>
-
-                  <div className="flex items-start gap-2">
-                    <span className="bg-slate-950 px-1 py-0.5 rounded text-amber-300 border border-slate-800 font-bold whitespace-nowrap">CLIQUE / TOQUE</span>
-                    <span>Clique em qualquer lugar da tela e o gato andará até lá! 🐾</span>
-                  </div>
-
-                  <div className="flex items-start gap-2">
-                    <span className="bg-slate-950 px-1 py-0.5 rounded text-emerald-400 border border-slate-800 font-bold whitespace-nowrap">P / [B]</span>
-                    <span>Usar poção de cura instantânea (+35 HP).</span>
-                  </div>
-
-                  <div className="flex items-start gap-2">
-                    <span className="bg-slate-950 px-1 py-0.5 rounded text-rose-400 border border-slate-800 font-bold whitespace-nowrap">ESC / PAUSA</span>
-                    <span>Pausar jogo, sair de diálogos ou fugir de combate em tablets!</span>
-                  </div>
-
-                  <p className="border-t border-slate-800 pt-3 text-[7px] sm:text-[8.5px] text-amber-400/80">
-                    💡 <strong>Dica de Sobrevivência:</strong> Abra os baús amarelos no mapa para coletar mais poções. Você precisará de todas as 6 medalhas para passar pela barreira de lava do Oni Supremo!
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    Som.click();
-                    setShowHelp(false);
-                  }}
-                  className="w-full py-2 bg-red-700 hover:bg-red-600 text-white font-bold text-[10px] sm:text-xs rounded border border-red-500 cursor-pointer transition-transform hover:scale-105 active:scale-95"
-                  style={{ minHeight: '38px' }}
-                >
-                  FECHAR GUIA
-                </button>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {/* Cinematic Japanese Byōbu Sliding Scene Transition Curtain */}
+        <SceneTransition phase={transitionState.phase} bannerInfo={transitionState.bannerInfo} />
 
       </div>
     </div>

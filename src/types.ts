@@ -51,8 +51,10 @@ export interface Particle {
   tamanho: number;
   vidaMax: number;
   vida: number;
-  tipo: 'explosao' | 'clima';
+  tipo: 'explosao' | 'clima' | 'poeira' | 'estrela' | 'anel';
   oscilacao?: number;
+  rotacao?: number;
+  vRotacao?: number;
 }
 
 export interface Camera {
@@ -66,4 +68,15 @@ export interface MinigameQuestion {
   correctAnswerIdx?: number;
   partesTotais?: number;
   objetivoPintar?: number;
+  visualModel?: {
+    type: 'pie' | 'strip' | 'target' | 'angle' | 'cross' | 'mult';
+    numerator?: number;
+    denominator?: number;
+    secondaryNumerator?: number;
+    secondaryDenominator?: number;
+    degrees?: number;
+    targetRings?: number;
+    accentColor?: string;
+  };
+  explanation?: string;
 }
