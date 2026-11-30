@@ -3,35 +3,66 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { motion } from 'motion/react';
+import { TeamId } from '../types';
+import { TEAM_METADATA } from '../teamLeadersAndCamps';
+import { getBiomeDisplayName } from '../useGameState';
 import {
   PlayArrowIcon,
   AdventureGuideIcon,
   FullscreenIcon,
   AudioSoundIcon,
   GoldenSparkleIcon,
+  RestartGongIcon,
+  SettingsGearIcon,
 } from './GameIcons';
+
+export interface SavedAdventureSummary {
+  selectedTeam: TeamId | null;
+  scrollsCount: number;
+  trophiesCount: number;
+  biome: string;
+}
 
 interface TitleScreenProps {
   onStart: () => void;
+  hasSavedGame?: boolean;
+  savedSummary?: SavedAdventureSummary;
+  onContinue?: () => void;
+  onNewGame?: () => void;
   onOpenHelp: () => void;
   onToggleFullscreen: () => void;
   isFullscreen: boolean;
   onToggleSound: () => void;
   soundMuted: boolean;
   isTouch: boolean;
+  onOpenSettings?: () => void;
+  activeProfileName?: string;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   onStart,
+  hasSavedGame = false,
+  savedSummary,
+  onContinue,
+  onNewGame,
   onOpenHelp,
   onToggleFullscreen,
   isFullscreen,
   onToggleSound,
   soundMuted,
   isTouch,
+  onOpenSettings,
+  activeProfileName,
 }) => {
+  const [confirmReset, setConfirmReset] = useState(false);
+  const teamMeta = savedSummary?.selectedTeam ? TEAM_METADATA[savedSummary.selectedTeam] : null;
+  const savedHasAchievements =
+    (savedSummary?.scrollsCount ?? 0) > 0 ||
+    (savedSummary?.trophiesCount ?? 0) > 0 ||
+    savedSummary?.selectedTeam !== null;
+
   return (
     <div className="absolute inset-0 z-50 flex flex-col justify-between overflow-hidden select-none bg-[#090b14]">
       {/* ================= LAYER 1: CINEMATIC JAPANESE DAWN LANDSCAPE ================= */}
@@ -436,30 +467,120 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
 
         {/* Primary Call-to-Action Podium */}
-        <div className="w-full max-w-sm mt-2 sm:mt-3 space-y-2 text-center">
-          <motion.button
-            whileHover={{ scale: 1.03 }}
-            whileTap={{ scale: 0.97 }}
-            onClick={onStart}
-            className="w-full game-btn-torii py-2.5 sm:py-3.5 rounded-xl sm:rounded-2xl font-display text-xs xs:text-sm sm:text-base cursor-pointer inline-flex items-center justify-center gap-2 sm:gap-2.5 tracking-wider shadow-2xl relative overflow-hidden group border-2 border-amber-400/80 min-h-[46px] sm:min-h-[54px]"
-          >
-            {/* Subtle light shimmer sweep */}
-            <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/25 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-700 pointer-events-none" />
-            <PlayArrowIcon size={18} className="fill-amber-300 text-amber-300 drop-shadow" />
-            <span className="font-black text-amber-100 text-shadow-sm tracking-widest">
-              INICIAR AVENTURA
-            </span>
-          </motion.button>
+        <div className="w-full max-w-md mt-2 sm:mt-3 space-y-2 text-center">
+          {hasSavedGame && savedSummary ? (
+            <>
+              {/* Resumo discreto do save encontrado */}
+              <div className="game-hud-plaque px-3 py-1.5 rounded-xl border border-amber-500/60 text-[10px] sm:text-[11px] font-dialogue text-amber-100 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 tabular-nums shadow-lg">
+                {activeProfileName && (
+                  <>
+                    <span className="text-amber-300 font-bold">{activeProfileName}</span>
+                    <span aria-hidden="true">·</span>
+                  </>
+                )}
+                <span>
+                  {teamMeta ? (
+                    <strong style={{ color: teamMeta.lightColor }}>{teamMeta.teamName}</strong>
+                  ) : (
+                    <span className="text-amber-300">Aventura Salva</span>
+                  )}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>Pergaminhos: {savedSummary.scrollsCount}/7</span>
+                <span aria-hidden="true">·</span>
+                <span>Troféus: {savedSummary.trophiesCount}/22</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-amber-200/80">{getBiomeDisplayName(savedSummary.biome)}</span>
+              </div>
+
+              {confirmReset ? (
+                <div className="bg-rose-950/90 border border-rose-400/80 rounded-xl p-2.5 space-y-2">
+                  <p className="text-[11px] font-dialogue text-rose-100">
+                    Iniciar uma nova jornada apagará o progresso salvo atualmente. Continuar?
+                  </p>
+                  <div className="flex items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmReset(false);
+                        if (onNewGame) {
+                          onNewGame();
+                        } else {
+                          onStart();
+                        }
+                      }}
+                      className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-display text-[11px] font-bold cursor-pointer min-h-[38px] whitespace-nowrap"
+                    >
+                      Confirmar Novo Jogo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmReset(false)}
+                      className="px-3.5 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-amber-100 font-display text-[11px] cursor-pointer min-h-[38px] whitespace-nowrap"
+                    >
+                      Voltar
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <motion.button
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={onContinue ?? onStart}
+                    className="flex-1 game-btn-torii py-2.5 sm:py-3 px-4 rounded-xl sm:rounded-2xl font-display text-xs sm:text-sm cursor-pointer inline-flex items-center justify-center gap-2 tracking-wider shadow-2xl relative overflow-hidden group border-2 border-amber-400/80 min-h-[46px] sm:min-h-[50px] whitespace-nowrap"
+                  >
+                    <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/25 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-700 pointer-events-none" />
+                    <PlayArrowIcon size={17} className="fill-amber-300 text-amber-300 drop-shadow shrink-0" />
+                    <span className="font-black text-amber-100 text-shadow-sm tracking-wider">
+                      CONTINUAR AVENTURA
+                    </span>
+                  </motion.button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (savedHasAchievements) {
+                        setConfirmReset(true);
+                      } else if (onNewGame) {
+                        onNewGame();
+                      } else {
+                        onStart();
+                      }
+                    }}
+                    className="game-btn-stone py-2.5 sm:py-3 px-4 rounded-xl sm:rounded-2xl font-display text-xs cursor-pointer inline-flex items-center justify-center gap-1.5 text-amber-200 border border-amber-500/60 min-h-[46px] sm:min-h-[50px] whitespace-nowrap shrink-0"
+                  >
+                    <RestartGongIcon size={14} className="text-amber-300 shrink-0" />
+                    <span>NOVO JOGO</span>
+                  </button>
+                </div>
+              )}
+            </>
+          ) : (
+            <motion.button
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.97 }}
+              onClick={onStart}
+              className="w-full game-btn-torii py-2.5 sm:py-3.5 rounded-xl sm:rounded-2xl font-display text-xs xs:text-sm sm:text-base cursor-pointer inline-flex items-center justify-center gap-2 sm:gap-2.5 tracking-wider shadow-2xl relative overflow-hidden group border-2 border-amber-400/80 min-h-[46px] sm:min-h-[54px]"
+            >
+              {/* Subtle light shimmer sweep */}
+              <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/25 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-700 pointer-events-none" />
+              <PlayArrowIcon size={18} className="fill-amber-300 text-amber-300 drop-shadow" />
+              <span className="font-black text-amber-100 text-shadow-sm tracking-widest">
+                INICIAR AVENTURA
+              </span>
+            </motion.button>
+          )}
 
           {/* Quick Input Guide */}
-          <div className="text-[9px] sm:text-[10.5px] text-amber-300 font-dialogue font-semibold animate-pulse tracking-wide flex items-center justify-center gap-1">
+          <div className="a11y-control-hint text-[9px] sm:text-[10.5px] text-amber-300 font-dialogue font-semibold animate-pulse tracking-wide flex items-center justify-center gap-1">
             {isTouch ? (
               <span>Toque no botão acima para entrar na Ilha</span>
             ) : (
               <>
                 <span>Dica do Dojo: Pressione</span>
                 <span className="game-keycap text-[7.5px] px-1 py-0.2">ESPAÇO</span>
-                <span>ou clique para iniciar</span>
+                <span>ou clique para {hasSavedGame ? 'continuar' : 'iniciar'}</span>
               </>
             )}
           </div>
@@ -477,6 +598,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           >
             <AdventureGuideIcon size={14} className="text-amber-400" /> Como Jogar
           </button>
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="game-btn-stone cursor-pointer flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-amber-200 border-amber-500/70"
+            >
+              <SettingsGearIcon size={14} className="text-amber-300" /> Configurações
+            </button>
+          )}
           <button
             type="button"
             onClick={onToggleFullscreen}

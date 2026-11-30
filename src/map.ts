@@ -3,7 +3,78 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Camera } from './types';
+import { Camera, BiomeZone, TileType, NPC } from './types';
+import { TileRenderer } from './tileRenderer';
+import { CameraController, VisibleTileBounds } from './camera';
+import { RenderPipeline, YSortableEntity, EntityHitbox } from './renderPipeline';
+import { ChampionRenderer } from './championsSprites';
+import { HubLandmarksManager } from './hubLandmarks';
+import { BambooForestLandmarksManager } from './bambooForestLandmarks';
+import { TanookiCityLandmarksManager } from './tanookiCityLandmarks';
+import { SnowMountainLandmarksManager } from './snowMountainLandmarks';
+import { LavaFieldLandmarksManager } from './lavaFieldLandmarks';
+import { LotusLakeLandmarksManager } from './lotusLakeLandmarks';
+import { ArcherBeachLandmarksManager } from './archerBeachLandmarks';
+import { BeachAndPalaceLandmarksManager } from './beachAndPalaceLandmarks';
+import {
+  TeamLeadersAndCampsManager,
+  TEAM_METADATA,
+  computeTeamStandings,
+} from './teamLeadersAndCamps';
+import type { TeamStanding, TeamMetadata } from './teamLeadersAndCamps';
+import {
+  VillagerManager,
+  ISLAND_VILLAGERS,
+  SIDE_QUEST_TROPHY_POINTS,
+  getVillagerById,
+} from './islandVillagers';
+import { InteractionManager } from './interactionManager';
+export {
+  BiomeZone,
+  TileType,
+  TileRenderer,
+  CameraController,
+  RenderPipeline,
+  ChampionRenderer,
+  HubLandmarksManager,
+  BambooForestLandmarksManager,
+  TanookiCityLandmarksManager,
+  SnowMountainLandmarksManager,
+  LavaFieldLandmarksManager,
+  LotusLakeLandmarksManager,
+  ArcherBeachLandmarksManager,
+  BeachAndPalaceLandmarksManager,
+  TeamLeadersAndCampsManager,
+  TEAM_METADATA,
+  computeTeamStandings,
+  VillagerManager,
+  ISLAND_VILLAGERS,
+  SIDE_QUEST_TROPHY_POINTS,
+  getVillagerById,
+  InteractionManager,
+};
+export type { VisibleTileBounds, YSortableEntity, EntityHitbox, TeamStanding, TeamMetadata };
+
+export interface ZoneBounds {
+  xMin: number;
+  xMax: number;
+  yMin: number;
+  yMax: number;
+}
+
+export function zoneToLegacyBiome(zone: BiomeZone): string {
+  switch (zone) {
+    case BiomeZone.HUB_CENTRAL: return 'VILA';
+    case BiomeZone.MONTANHA_NEVADA: return 'NEVE';
+    case BiomeZone.CAMPO_LAVA: return 'LAVA';
+    case BiomeZone.CIDADE_TANOOKI: return 'CIDADE_SKATE';
+    case BiomeZone.PALACIO_SUBAQUATICO: return 'PALACIO_AGUA';
+    case BiomeZone.BEACH_SUL: return 'DESERTO';
+    case BiomeZone.LAGO_LOTUS: return 'LAGO_LOTUS';
+    case BiomeZone.FLORESTA_BAMBU: return 'BAMBU';
+    default: return 'VILA';
+  }
+}
 
 export interface SceneryEntity {
   id: string;
@@ -29,13 +100,59 @@ export interface KoiFish {
 }
 
 export class MapManager {
-  public readonly COLS = 60;
-  public readonly ROWS = 45;
+  public readonly COLS = 120;
+  public readonly ROWS = 90;
   public readonly TILE_SIZE = 48;
+
+  public static readonly ZONE_BOUNDS: Record<BiomeZone, ZoneBounds> = {
+    [BiomeZone.HUB_CENTRAL]: { xMin: 45, xMax: 75, yMin: 35, yMax: 55 },
+    [BiomeZone.MONTANHA_NEVADA]: { xMin: 45, xMax: 75, yMin: 0, yMax: 34 },
+    [BiomeZone.CAMPO_LAVA]: { xMin: 76, xMax: 119, yMin: 0, yMax: 40 },
+    [BiomeZone.CIDADE_TANOOKI]: { xMin: 76, xMax: 119, yMin: 41, yMax: 75 },
+    [BiomeZone.BEACH_SUL]: { xMin: 45, xMax: 88, yMin: 72, yMax: 89 },
+    [BiomeZone.PALACIO_SUBAQUATICO]: { xMin: 89, xMax: 119, yMin: 72, yMax: 89 },
+    [BiomeZone.LAGO_LOTUS]: { xMin: 0, xMax: 44, yMin: 45, yMax: 89 },
+    [BiomeZone.FLORESTA_BAMBU]: { xMin: 0, xMax: 44, yMin: 0, yMax: 44 },
+  };
 
   public mapaMatriz: number[][] = [];
   public cenarioObjetos: SceneryEntity[] = [];
   public koiFish: KoiFish[] = [];
+  private sceneryHitboxGrid: Map<string, { x: number; y: number; width: number; height: number }[]> = new Map();
+  private readonly hitboxCellSize = 96;
+
+  // Performance caches: O(1) biome lookup, spatial buckets, terrain chunk cache & sprite caches
+  private biomeGrid: BiomeZone[] = [];
+  private legacyBiomeGrid: string[] = [];
+  private readonly spatialBucketSize = 384; // 8 tiles
+  private sceneryBuckets: Map<string, SceneryEntity[]> = new Map();
+  private decalBuckets: Map<string, SceneryEntity[]> = new Map();
+  private overheadBuckets: Map<string, SceneryEntity[]> = new Map();
+  private sceneryPatinaCache: WeakMap<SceneryEntity, string> = new WeakMap();
+
+  private readonly terrainChunkTiles = 10; // 480x480px por chunk
+  private terrainChunkCache: Map<
+    string,
+    { canvas: OffscreenCanvas | HTMLCanvasElement; hasAnimatedTiles: boolean; lastFrame: number }
+  > = new Map();
+  private terrainFrameCounter = 0;
+
+  private scenerySpriteCache: Map<
+    string,
+    { canvas: OffscreenCanvas | HTMLCanvasElement; anchorX: number; anchorY: number }
+  > = new Map();
+  private decalSpriteCache: Map<
+    string,
+    { canvas: OffscreenCanvas | HTMLCanvasElement; anchorX: number; anchorY: number }
+  > = new Map();
+  private overheadSpriteCache: Map<
+    string,
+    { canvas: OffscreenCanvas | HTMLCanvasElement; anchorX: number; anchorY: number }
+  > = new Map();
+  private oceanBgCache: { canvas: OffscreenCanvas | HTMLCanvasElement; w: number; h: number } | null = null;
+  private waterfallMistCache: OffscreenCanvas | HTMLCanvasElement | null = null;
+  private cornerGlowCache: Map<string, OffscreenCanvas | HTMLCanvasElement> = new Map();
+  private isBakingScenerySprite = false;
   
   // Procedural canvas textures
   private texturas: {
@@ -53,6 +170,10 @@ export class MapManager {
     cobblestone: HTMLCanvasElement | null;
     lagoLotus: HTMLCanvasElement | null;
     deckMadeira: HTMLCanvasElement | null;
+    frostGrass: HTMLCanvasElement | null;
+    dirtDark: HTMLCanvasElement | null;
+    volcanicRock: HTMLCanvasElement | null;
+    bambooFloor: HTMLCanvasElement | null;
   } = {
     gramaClara: null,
     gramaEscura: null,
@@ -68,27 +189,167 @@ export class MapManager {
     cobblestone: null,
     lagoLotus: null,
     deckMadeira: null,
+    frostGrass: null,
+    dirtDark: null,
+    volcanicRock: null,
+    bambooFloor: null,
   };
 
+  public readonly tileRenderer: TileRenderer;
+  public readonly championRenderer: ChampionRenderer;
+  public readonly hubLandmarks: HubLandmarksManager;
+  public readonly bambooLandmarks: BambooForestLandmarksManager;
+  public readonly tanookiLandmarks: TanookiCityLandmarksManager;
+  public readonly snowLandmarks: SnowMountainLandmarksManager;
+  public readonly lavaLandmarks: LavaFieldLandmarksManager;
+  public readonly lotusLandmarks: LotusLakeLandmarksManager;
+  public readonly archerBeachLandmarks: ArcherBeachLandmarksManager;
+  public readonly beachLandmarks: BeachAndPalaceLandmarksManager;
+  public readonly teamCamps: TeamLeadersAndCampsManager;
+  public readonly villagerManager: VillagerManager;
+  public readonly interactionManager: InteractionManager;
+
   constructor() {
+    this.championRenderer = new ChampionRenderer();
+    this.hubLandmarks = new HubLandmarksManager();
+    this.bambooLandmarks = new BambooForestLandmarksManager();
+    this.tanookiLandmarks = new TanookiCityLandmarksManager();
+    this.snowLandmarks = new SnowMountainLandmarksManager();
+    this.lavaLandmarks = new LavaFieldLandmarksManager();
+    this.lotusLandmarks = new LotusLakeLandmarksManager();
+    this.archerBeachLandmarks = new ArcherBeachLandmarksManager();
+    this.beachLandmarks = new BeachAndPalaceLandmarksManager();
+    this.teamCamps = new TeamLeadersAndCampsManager();
+    this.villagerManager = new VillagerManager();
+    this.interactionManager = new InteractionManager();
+    this.tileRenderer = new TileRenderer(this.TILE_SIZE);
+    this.tileRenderer.setTileLookup((gx, gy) => {
+      if (gx < 0 || gx >= this.COLS || gy < 0 || gy >= this.ROWS || !this.mapaMatriz[gy]) {
+        return TileType.DEEP_WATER;
+      }
+      const raw = this.mapaMatriz[gy][gx] as TileType;
+      if (raw === TileType.DEEP_WATER && this.getLegacyBiomeAt(gx, gy) === 'LAVA') {
+        return TileType.LAVA;
+      }
+      return raw;
+    });
     this.gerarMundo();
   }
 
-  // Determine biome based on coordinate
-  public getBiomeAt(r: number, c: number): string {
-    if (r < 14) {
-      if (c < 19) return 'NEVE';
-      if (c >= 19 && c <= 41) return 'BAMBU';
-      return 'LAGO_LOTUS';
-    } else if (r >= 14 && r < 29) {
-      if (c < 19) return 'PALACIO_AGUA';
-      if (c >= 19 && c <= 41) return 'VILA'; // Hub
-      return 'CIDADE_SKATE';
-    } else { // r >= 29
-      if (c < 19) return 'DESERTO';
-      if (c >= 19 && c <= 41) return 'VILA'; // South center is also town
-      return 'LAVA';
+  public renderChampionHalos(
+    ctx: CanvasRenderingContext2D,
+    npcs: NPC[],
+    camera: Camera,
+    timeMs: number,
+    defeatedChampions: string[],
+    nearbyNpcName?: string | null
+  ): void {
+    for (let i = 0; i < npcs.length; i++) {
+      const npc = npcs[i];
+      if (!this.championRenderer.isChampionNpc(npc)) continue;
+      this.championRenderer.renderArenaHalo(
+        ctx,
+        npc,
+        camera,
+        timeMs,
+        defeatedChampions.includes(npc.biome),
+        nearbyNpcName === npc.nome
+      );
     }
+  }
+
+  /**
+   * Identifica a zona radial de bioma de acordo com as especificações da Champion Island:
+   * - HUB_CENTRAL: Centro da ilha (x: 45-75, y: 35-55) com a Praça Torii.
+   * - MONTANHA_NEVADA: Norte (x: 45-75, y: 0-34).
+   * - CAMPO_LAVA: Nordeste (x: 76-119, y: 0-40).
+   * - CIDADE_TANOOKI: Este (x: 76-119, y: 41-75).
+   * - PALACIO_SUBAQUATICO / BEACH_SUL: Sudeste/Sul (x: 60-119, y: 76-89).
+   * - LAGO_LOTUS: Oeste (x: 0-44, y: 45-89).
+   * - FLORESTA_BAMBU: Noroeste (x: 0-44, y: 0-44).
+   */
+  public getBiomeAt(tileX: number, tileY: number): BiomeZone {
+    if (
+      this.biomeGrid.length === this.COLS * this.ROWS &&
+      tileX >= 0 &&
+      tileX < this.COLS &&
+      tileY >= 0 &&
+      tileY < this.ROWS
+    ) {
+      return this.biomeGrid[tileY * this.COLS + tileX];
+    }
+    return this.computeBiomeAt(tileX, tileY);
+  }
+
+  private computeBiomeAt(tileX: number, tileY: number): BiomeZone {
+    // 0. NPC and Champion Absolute Anchors (ensures zero displacement for key characters)
+    if (tileX === 60 && tileY === 42) return BiomeZone.HUB_CENTRAL; // Totem Guia
+    if (tileX === 22 && tileY === 22) return BiomeZone.FLORESTA_BAMBU; // Tengu
+    if (tileX === 60 && tileY === 16) return BiomeZone.MONTANHA_NEVADA; // Fukuro
+    if (tileX === 22 && tileY === 67) return BiomeZone.LAGO_LOTUS; // Yoichi
+    if (tileX === 100 && tileY === 80) return BiomeZone.PALACIO_SUBAQUATICO; // Otohime
+    if (tileX === 97 && tileY === 58) return BiomeZone.CIDADE_TANOOKI; // Tanuki
+    if (tileX === 64 && tileY === 81) return BiomeZone.BEACH_SUL; // Kijimuna
+    if (tileX === 97 && tileY === 20) return BiomeZone.CAMPO_LAVA; // Oni Supremo
+
+    // Organic wavy trigonometric displacement (eliminates harsh straight box boundaries)
+    const wobbleX = Math.sin(tileY * 0.22) * 2.8 + Math.cos(tileY * 0.45) * 1.5;
+    const wobbleY = Math.sin(tileX * 0.22) * 2.8 + Math.cos(tileX * 0.45) * 1.5;
+    const px = tileX + wobbleX;
+    const py = tileY + wobbleY;
+
+    // 1. HUB_CENTRAL: Centro da ilha (x: 45-75, y: 35-55) com a Praça Torii.
+    if (px >= 46 && px <= 74 && py >= 36 && py <= 54) {
+      return BiomeZone.HUB_CENTRAL;
+    }
+    // 2. MONTANHA_NEVADA: Norte (x: 45-75, y: 0-34).
+    if (px >= 44 && px <= 76 && py < 36) {
+      return BiomeZone.MONTANHA_NEVADA;
+    }
+    // 3. CAMPO_LAVA: Nordeste (x: 76-119, y: 0-40).
+    if (px > 74 && py < 41) {
+      return BiomeZone.CAMPO_LAVA;
+    }
+    // 4. CIDADE_TANOOKI: Este (x: 76-119, y: 41-75).
+    if (px > 74 && py >= 41 && py <= 75) {
+      return BiomeZone.CIDADE_TANOOKI;
+    }
+    // 5. BEACH_SUL (Praia Tropical x: 45-88) / PALACIO_SUBAQUATICO (Sudeste x: 89-119)
+    if (py > 74 && px >= 46) {
+      if (px < 88) {
+        return BiomeZone.BEACH_SUL;
+      }
+      return BiomeZone.PALACIO_SUBAQUATICO;
+    }
+    // 6. LAGO_LOTUS: Oeste (x: 0-44, y: 45-89).
+    if (px < 46 && py >= 45) {
+      return BiomeZone.LAGO_LOTUS;
+    }
+    // 7. FLORESTA_BAMBU: Noroeste (x: 0-44, y: 0-44).
+    if (px < 46 && py < 45) {
+      return BiomeZone.FLORESTA_BAMBU;
+    }
+    // Fallback radial
+    if (py < 36) return BiomeZone.MONTANHA_NEVADA;
+    if (py > 74) return px < 88 ? BiomeZone.BEACH_SUL : BiomeZone.PALACIO_SUBAQUATICO;
+    if (px < 46) return BiomeZone.FLORESTA_BAMBU;
+    return BiomeZone.CIDADE_TANOOKI;
+  }
+
+  /**
+   * Método de compatibilidade que retorna o identificador de bioma usado nos renderizadores legados
+   */
+  public getLegacyBiomeAt(tileX: number, tileY: number): string {
+    if (
+      this.legacyBiomeGrid.length === this.COLS * this.ROWS &&
+      tileX >= 0 &&
+      tileX < this.COLS &&
+      tileY >= 0 &&
+      tileY < this.ROWS
+    ) {
+      return this.legacyBiomeGrid[tileY * this.COLS + tileX];
+    }
+    return zoneToLegacyBiome(this.getBiomeAt(tileX, tileY));
   }
 
   public gerarMundo(): void {
@@ -97,383 +358,581 @@ export class MapManager {
     this.mapaMatriz = [];
     this.cenarioObjetos = [];
 
+    // Helper: distância perpendicular de um ponto (px, py) ao segmento de reta (x1,y1)->(x2,y2)
+    const distToSegment = (px: number, py: number, x1: number, y1: number, x2: number, y2: number): number => {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const lenSq = dx * dx + dy * dy;
+      if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+      const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+      return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    };
+
     for (let r = 0; r < this.ROWS; r++) {
       const linha: number[] = [];
       for (let c = 0; c < this.COLS; c++) {
-        // Rivers and lakes setup with curved organic flows
-        const rOffset = Math.sin(r * 0.35) * 1.5;
-        const cOffset = Math.sin(c * 0.3) * 1.2;
+        const zone = this.getBiomeAt(c, r);
 
-        // Ensure NPC tiles are never mountains or water
-        const isNPCTile = (r === 16 && c === 30) || // Totem Guia
-                          (r === 6 && c === 30) || // Tengu
-                          (r === 6 && c === 8)  || // Fukuro
-                          (r === 6 && c === 50) || // Yoichi
-                          (r === 22 && c === 8) || // Otohime
-                          (r === 22 && c === 51) || // Tanuki
-                          (r === 37 && c === 12) || // Kijimuna
-                          (r === 37 && c === 45);   // Oni
+        // 1. Coordenadas Fixas dos NPCs, Campeões e Baús (nunca bloqueadas)
+        const isNPCTile =
+          (r === 42 && c === 60) || // Totem Guia (Hub Central)
+          (r === 22 && c === 22) || // Tengu (Floresta Bambu)
+          (r === 16 && c === 60) || // Fukuro (Montanha Nevada)
+          (r === 67 && c === 22) || // Yoichi (Lago Lótus)
+          (r === 80 && c === 100) || // Otohime (Palácio Subaquático Ryūgū-jō)
+          (r === 58 && c === 97) || // Tanuki (Cidade Tanooki)
+          (r === 81 && c === 64) || // Kijimuna (Praia Tropical)
+          (r === 20 && c === 97);   // Oni Supremo (Campo de Lava)
 
-        // Proximity checks to ensure clear space around critical items (NPCs and Chests)
-        const isNearNPC = 
-          (Math.abs(r - 16) + Math.abs(c - 30) <= 2) || // Totem Guia
-          (Math.abs(r - 6) + Math.abs(c - 30) <= 3) || // Tengu
-          (Math.abs(r - 6) + Math.abs(c - 8) <= 3)  || // Fukuro
-          (Math.abs(r - 6) + Math.abs(c - 50) <= 3) || // Yoichi
-          (Math.abs(r - 22) + Math.abs(c - 8) <= 3) || // Otohime
-          (Math.abs(r - 22) + Math.abs(c - 51) <= 3) || // Tanuki
-          (Math.abs(r - 37) + Math.abs(c - 12) <= 3) || // Kijimuna
-          (Math.abs(r - 37) + Math.abs(c - 45) <= 3);   // Oni
+        const isNearNPC =
+          (Math.abs(r - 42) + Math.abs(c - 60) <= 3) ||
+          (Math.abs(r - 22) + Math.abs(c - 22) <= 3) ||
+          (Math.abs(r - 16) + Math.abs(c - 60) <= 3) ||
+          (Math.abs(r - 67) + Math.abs(c - 22) <= 3) ||
+          (Math.abs(r - 80) + Math.abs(c - 100) <= 3) ||
+          (Math.abs(r - 58) + Math.abs(c - 97) <= 3) ||
+          (Math.abs(r - 81) + Math.abs(c - 64) <= 3) ||
+          (Math.abs(r - 20) + Math.abs(c - 97) <= 3) ||
+          (Math.abs(r - 24) + Math.abs(c - 54) <= 2) ||
+          (Math.abs(r - 16) + Math.abs(c - 46) <= 2) ||
+          (Math.abs(r - 20) + Math.abs(c - 66) <= 3) ||
+          (c >= 17 && c <= 22 && r >= 43 && r <= 46) || // Mestre Kenji + Alvos da Praia do Arqueiro
+          (c >= 11 && c <= 14 && r >= 52 && r <= 55) || // Construtor Takumi + Estaleiro Naval
+          (c === 24 && r === 60) ||                     // Mergulhadora Shiori (rochas costeiras junto à água)
+          (c === 65 && r === 78) ||                     // Corredor Kaito (Pórtico da Maratona)
+          (c >= 79 && c <= 81 && r >= 77 && r <= 78) ||  // Baniana Sagrada & Botânica Hana
+          (c >= 89 && c <= 90 && r >= 77 && r <= 78) ||  // Tamborileiro Ren & Grande Tambor Taiko
+          (c >= 84 && c <= 85 && r >= 83 && r <= 85);    // Faroleiro Sora & Farol Costeiro
 
         const isNearChest =
-          (Math.abs(r - 12) + Math.abs(c - 15) <= 1) ||
-          (Math.abs(r - 5) + Math.abs(c - 25) <= 1) ||
-          (Math.abs(r - 25) + Math.abs(c - 5) <= 1) ||
-          (Math.abs(r - 25) + Math.abs(c - 35) <= 1);
+          (Math.abs(r - 20) + Math.abs(c - 32) <= 1) ||
+          (Math.abs(r - 10) + Math.abs(c - 65) <= 1) ||
+          (Math.abs(r - 72) + Math.abs(c - 15) <= 1) ||
+          (Math.abs(r - 52) + Math.abs(c - 88) <= 1) ||
+          (Math.abs(r - 16) + Math.abs(c - 108) <= 1) ||
+          (Math.abs(r - 80) + Math.abs(c - 88) <= 1);
 
-        const isVerticalRiverLeft = Math.abs(c - (19.0 + rOffset)) < 1.0;
-        const isVerticalRiverRight = Math.abs(c - (41.0 + rOffset)) < 1.0;
-        const isHorizontalRiverTop = Math.abs(r - (14.0 + cOffset)) < 1.0;
-        const isHorizontalRiverBottom = Math.abs(r - (29.0 + cOffset)) < 1.0;
+        // 2. Silhueta Orgânica da Ilha e Oceano (Centro 60, 45 + múltiplas frequências)
+        const normX = c - 60;
+        const normY = (r - 45) * 1.33333333; // Proporção 120:90
+        const distCenter = Math.hypot(normX, normY);
+        const angle = Math.atan2(normY, normX);
 
-        let isVerticalRiver = (isVerticalRiverLeft || isVerticalRiverRight) && (r > 1 && r < this.ROWS - 1) && !isNPCTile;
-        let isHorizontalRiver = (isHorizontalRiverTop || isHorizontalRiverBottom) && (c > 1 && c < this.COLS - 1) && !isNPCTile;
+        const coastWobble =
+          Math.sin(angle * 3) * 4.5 +
+          Math.cos(angle * 5) * 3.0 +
+          Math.sin(angle * 7 + 0.9) * 1.8 +
+          Math.cos(angle * 2 - 0.4) * 3.6;
 
-        // Yoichi (Arquearia) deck island at cols 50-52, rows 5-7.
-        const isYoichiIsland = (r >= 5 && r <= 7 && c >= 50 && c <= 52);
-        const isYoichiBridge = (r === 6 && c >= 47 && c <= 49);
+        // Expansão suave no quadrante Sul para acomodar o Palácio Subaquático e a ampla Praia Sul
+        const southFactor = r > 45 ? Math.sin(((r - 45) / 45) * Math.PI) * 5.4 : 0;
+        // Expansão orgânica da península Noroeste para abrigar o Dojo do Tengu em (16, 12) em terra firme
+        const nwDist = Math.hypot(c - 16.5, (r - 13.5) * 1.25);
+        const nwPeninsulaFactor = Math.exp(-(nwDist * nwDist) / 310) * 31.5;
+        // Expansão suave do pico Norte para abrigar o Paredão de Escalada do Fukuro em (60, 6)
+        const northDist = Math.hypot(c - 60, (r - 7.5) * 1.1);
+        const northPeakFactor = Math.exp(-(northDist * northDist) / 220) * 17.5;
+        // Expansão orgânica do promontório vulcânico Nordeste para assentar o Vulcão Ativo em (108, 8)
+        const neDist = Math.hypot(c - 107.5, (r - 9.5) * 1.15);
+        const neVolcanoFactor = Math.exp(-(neDist * neDist) / 270) * 32.0;
+        // Expansão suave do quadrante Sudoeste para abrigar o Kyūdōjō (16, 66), lago interior e baú (15, 72)
+        const swDist = Math.hypot(c - 19.5, (r - 67.5) * 1.15);
+        const swLakeFactor = Math.exp(-(swDist * swDist) / 290) * 24.0;
+        // Expansão ampla da Praia Tropical Sul (abrigando a Pista de Maratona dos Kijimuna em 64, 81 até 78, 81)
+        const southBeachDist = Math.hypot(c - 72, (r - 78) * 1.15);
+        const southBeachFactor = Math.exp(-(southBeachDist * southBeachDist) / 260) * 18.5;
+        // Expansão costeira Sudeste ligando a praia arenosa até o início do Cais de Coral (x ~ 93-95, y ~ 80)
+        const seShoreDist = Math.hypot(c - 89, (r - 79) * 1.2);
+        const seShoreFactor = Math.exp(-(seShoreDist * seShoreDist) / 95) * 11.5;
+        // Expansão costeira da Praia do Arqueiro na enseada oeste (abrigando Kenji 18,44 e estaleiro do Takumi 12,54)
+        const archerCoveDist = Math.hypot((c - 15.5) * 0.9, (r - 50.0) * 1.15);
+        const archerCoveFactor = Math.exp(-(archerCoveDist * archerCoveDist) / 145) * 17.5;
+        const islandRadius = 44.5 + southFactor + nwPeninsulaFactor + northPeakFactor + neVolcanoFactor + swLakeFactor + southBeachFactor + seShoreFactor + archerCoveFactor + coastWobble;
 
-        // The lake around Lotus region
-        let isLago = (r >= 3 && r <= 10) && (c >= 47 && c <= 54) && !isYoichiIsland && !isYoichiBridge && !isNPCTile;
+        const isMapRim = r <= 1 || r >= this.ROWS - 2 || c <= 1 || c >= this.COLS - 2;
+        const isDeepOcean = isMapRim || distCenter > islandRadius + 2.8;
+        // Enseada rasa junto ao estaleiro de Takumi (x: 6..10, y: 51..56) para o lançamento do barco wasen
+        const isArcherCoveWater = !isMapRim && c >= 6 && c <= 10 && r >= 51 && r <= 56;
+        // Faixa de 2 a 3 tiles de água rasa contornando toda a ilha
+        const isShallowWater = isArcherCoveWater || (!isDeepOcean && distCenter > islandRadius + 0.2);
+        // Margem de areia da praia contornando toda a ilha, ampla na Praia Tropical Sul e na Praia do Arqueiro (Oeste)
+        const isArcherBeachSand =
+          (c >= 15 && c <= 22 && r >= 42 && r <= 47) ||
+          (c >= 11 && c <= 16 && r >= 48 && r <= 55);
+        const beachWidth = r >= 65 && c >= 50 ? 11.5 : (r >= 68 ? 6.0 : 2.8);
+        const isBeachSand =
+          !isDeepOcean && !isShallowWater && (isArcherBeachSand || distCenter > islandRadius - beachWidth);
 
-        // Natural mountains with organic variation
+        // 3. Rede de Estradas Principais e Praça Central (Hub Radial)
+        // Praça circular pavimentada no centro do HUB_CENTRAL (x: 55-65, y: 40-50)
+        const distPlaza = Math.hypot(c - 60, r - 45);
+        const isCircularPlaza = distPlaza <= 5.6;
+
+        // 7 Avenidas principais com 3 tiles de largura ligando o Hub ao coração de cada bioma:
+        const roadHalfWidth = 1.25;
+        const isRoadNorth = c >= 59 && c <= 61 && r >= 10 && r <= 40; // Fukuro (Montanha Nevada) até o Acampamento Base (60, 10)
+        const isRoadSouth = c >= 59 && c <= 61 && r >= 49 && r <= 81; // Eixo Sul até a entrada da Praia Tropical
+        const isRoadSouthShore = r >= 79 && r <= 81 && c >= 60 && c <= 94; // Liga Kijimuna (64,81) -> Baú (88,80) -> Cais de Coral (94,80)
+        const isRoadEast = distToSegment(c, r, 65, 45, 97, 58) <= roadHalfWidth; // Tanuki (Cidade Tanooki)
+        const isRoadTanookiSouth = c >= 95 && c <= 97 && r >= 61 && r <= 75; // Avenida sul com ponte sobre o canal desviado
+        const isRoadNE = distToSegment(c, r, 63, 42, 97, 20) <= roadHalfWidth; // Oni Supremo (Campo de Lava)
+        const isRoadLavaArena = c >= 89 && c <= 92 && r >= 15 && r <= 20; // Entrada Oeste do Estádio de Rugby
+        const isRoadLavaEastTrail =
+          (r >= 19 && r <= 21 && c >= 97 && c <= 108) ||
+          (c >= 107 && c <= 109 && r >= 16 && r <= 20); // Trilha leste pela Ponte de Obsidiana até ao baú (108, 16)
+        const isRoadNW = distToSegment(c, r, 56, 42, 22, 22) <= roadHalfWidth; // Tengu (Floresta de Bambu)
+        const isRoadNWDojo = distToSegment(c, r, 22, 22, 16, 17) <= roadHalfWidth; // Avenida norte até o Pátio do Dojo (16, 12)
+        const isRoadSW = distToSegment(c, r, 56, 47, 25, 60) <= roadHalfWidth; // Aproximação ao Lago Lótus (margem NE)
+        const isLotusWestBankTrail = c >= 15 && c <= 16 && r >= 65 && r <= 72; // Liga Kyūdōjō (16, 66) ao Baú (15, 72) e ponte sul
+        const isArcherBeachTrail =
+          distToSegment(c, r, 17, 46, 14, 53) <= 1.05 ||
+          (c >= 14 && c <= 16 && r >= 53 && r <= 65); // Liga Praia do Arqueiro (Kenji -> Takumi) ao Kyūdōjō sobre o canal oeste
+
+        const isRoad =
+          isCircularPlaza ||
+          isRoadNorth ||
+          isRoadSouth ||
+          isRoadSouthShore ||
+          isRoadEast ||
+          isRoadTanookiSouth ||
+          isRoadNE ||
+          isRoadLavaArena ||
+          isRoadLavaEastTrail ||
+          isRoadNW ||
+          isRoadNWDojo ||
+          isRoadSW ||
+          isLotusWestBankTrail ||
+          isArcherBeachTrail;
+
+        // 4. Lago Lótus Cristalino (SHALLOW_WATER), Ilhotas, Cais Kyūdōjō e Pontes Yatsuhashi
+        const isYoichiIsland = r >= 66 && r <= 68 && c >= 21 && c <= 23;
+        const isKyudojoPlatform = c >= 15 && c <= 17 && r >= 64 && r <= 67;
+        const isLotusIslet =
+          (r >= 61 && r <= 62 && c >= 24 && c <= 25) ||
+          (r >= 70 && r <= 71 && c >= 18 && c <= 19);
+        const isYatsuhashiBridge =
+          (r >= 61 && r <= 62 && c >= 22 && c <= 29) ||
+          (c >= 24 && c <= 25 && r >= 62 && r <= 65) ||
+          (r >= 65 && r <= 66 && c >= 22 && c <= 25) ||
+          (c >= 21 && c <= 22 && r >= 68 && r <= 71) ||
+          (r >= 70 && r <= 71 && c >= 16 && c <= 22);
+
+        const lakeNormX = (c - 23.5) / 6.8;
+        const lakeNormY = (r - 66.0) / 7.2;
+        const lakeWobble = Math.sin(c * 0.65 + r * 0.45) * 0.08 + Math.cos(r * 0.7 - c * 0.3) * 0.06;
+        const isLagoLotusCrystalWater =
+          r >= 58 &&
+          r <= 74 &&
+          c >= 16 &&
+          c <= 31 &&
+          Math.hypot(lakeNormX, lakeNormY) + lakeWobble <= 1.0 &&
+          !isYoichiIsland &&
+          !isKyudojoPlatform &&
+          !isLotusIslet &&
+          !isYatsuhashiBridge &&
+          !isRoadSW;
+
+        // Laguna rasa cristalina turquesa ao redor do Cais de Coral e Portal Ryūgū-jō (x: 95..105, y: 76..84)
+        const isRyuguCoralLagoon =
+          r >= 76 && r <= 84 && c >= 95 && c <= 105 && isDeepOcean && !isMapRim;
+
+        // 5. Rios Interiores Sinuosos separando as regiões (com desvio do canal sul abaixo da praça 96, 56)
+        const rNoise = Math.sin(r * 0.28) * 1.6;
+        const cNoise = Math.sin(c * 0.28) * 1.6;
+        const isRiverWest = Math.abs(c - (44 + rNoise)) < 1.0 && r > 6 && r < 84;
+        const isRiverEast = Math.abs(c - (76 + rNoise)) < 1.0 && r > 6 && r < 76;
+        const isRiverNorth = Math.abs(r - (35 + cNoise)) < 1.0 && c > 6 && c < 114;
+        const isUpperSnowCrevasse = r === 22 && c >= 51 && c <= 69;
+        const eastCanalDetour = c > 72 ? Math.min(1, (c - 72) / 10) * 12.5 : 0;
+        const isRiverSouth = Math.abs(r - (56 + eastCanalDetour + cNoise)) < 1.0 && c > 6 && c < 114;
+
+        let isRiver =
+          isRiverWest || isRiverEast || isRiverNorth || isUpperSnowCrevasse || isRiverSouth;
+
+        // Pontes automáticas de madeira (WOOD_BRIDGE) exceto no Campo de Lava e nas pontes Yatsuhashi do Lago de Lótus
+        let isBridge = false;
+        const isObsidianCrossing =
+          zone === BiomeZone.CAMPO_LAVA ||
+          (c >= 75 && c <= 78 && r >= 31 && r <= 36);
+        if (isRoad && (isRiver || isShallowWater)) {
+          if (!isObsidianCrossing) {
+            isBridge = true;
+          }
+          isRiver = false;
+        }
+
+        // 6. Montanhas Naturais & Fissuras Vulcânicas do Campo de Lava
         let isMontanha = false;
-        
-        // Northern snow mountains
-        if (r < 12 && c < 19 && !isNPCTile) {
-          const distCentro = Math.abs(c - 8) + Math.abs(r - 5);
-          const noise = Math.sin(r * 1.2) * Math.cos(c * 1.2) * 1.5;
-          if (distCentro + noise < 6.5) isMontanha = true;
-        }
+        let isLava = false;
 
-        // Southern desert mountains
-        if (r > 30 && c < 17 && !isNPCTile) {
-          const distCentro = Math.abs(c - 8) + Math.abs(r - 37);
-          const noise = Math.sin(r * 1.0) * Math.cos(c * 1.0) * 1.2;
-          if (distCentro + noise < 5.5) isMontanha = true;
-        }
-
-        // Center mountains (separating regions with passes)
-        if (r >= 22 && r <= 29 && c >= 24 && c <= 38 && !isNPCTile) {
-          const distCentro = Math.abs(c - 31) + Math.abs(r - 25.5);
-          const noise = Math.sin(r * 1.5) * Math.cos(c * 1.5) * 1.0;
-          if (distCentro + noise < 5.0 && c !== 30 && r !== 25) {
+        if (zone === BiomeZone.MONTANHA_NEVADA && r < 24 && !isRoad && !isNearNPC) {
+          const distPeak = Math.hypot(c - 60, r - 8);
+          const noise = Math.sin(r * 0.75) * Math.cos(c * 0.75) * 2.2;
+          // Mantém o anfiteatro central (55-65, 4-16) aberto para o Paredão Sagrado (60, 6) e Acampamento Base
+          if (distPeak + noise < 11.5 && Math.abs(c - 60) > 6 && r >= 6) {
             isMontanha = true;
           }
         }
+        if (zone === BiomeZone.CAMPO_LAVA) {
+          // Fissura de magma sul-norte atravessada pela Ponte de Obsidiana em (87, 26)
+          const fissureSouthWobble = r >= 24 && r <= 29 ? 0 : Math.sin(r * 0.35) * 0.85;
+          const isLavaFissureSouth =
+            r >= 22 && r <= 34 && Math.abs(c - (87 + fissureSouthWobble)) < 0.95;
 
-        // Path crossing checks - where the path intercepts a river, we place a bridge
-        const isPathCrossing = 
-          (c === 30 && r >= 2 && r <= 42) ||
-          (r === 18 && c >= 4 && c <= 55) ||
-          (c === 8 && r >= 4 && r <= 24) ||
-          (c === 12 && r >= 16 && r <= 41) ||
-          (c === 50 && r >= 4 && r <= 24) ||
-          (c === 45 && r >= 16 && r <= 41);
+          // Fissura de magma leste atravessada pela Ponte de Obsidiana em (104, 20)
+          const fissureEastWobble = r >= 18 && r <= 22 ? 0 : Math.sin(r * 0.4) * 0.75;
+          const isLavaFissureEast =
+            r >= 13 && r <= 27 && Math.abs(c - (104 + fissureEastWobble)) < 0.95;
 
-        // Systematic collision overrides: clear around NPCs & chests
+          if ((isLavaFissureSouth || isLavaFissureEast) && !isRoad && !isNearNPC && !isNearChest) {
+            isLava = true;
+          }
+        }
+        if (c <= 4 && r >= 30 && r <= 60 && !isRoad && !isNearNPC && !isDeepOcean && !isShallowWater) {
+          isMontanha = true;
+        }
+
+        // Proteção absoluta para NPCs e Baús
         if (isNearNPC || isNearChest) {
+          isRiver = false;
           isMontanha = false;
-          isLago = false;
-          isVerticalRiver = false;
-          isHorizontalRiver = false;
+          isLava = false;
         }
 
-        if (isPathCrossing) {
-          isMontanha = false;
+        // 7. Transições Naturais de 4 a 6 Tiles entre Biomas (com deslocamento senoide ondulado)
+        const wobbleX = Math.sin(r * 0.22) * 2.8 + Math.cos(r * 0.45) * 1.5;
+        const wobbleY = Math.sin(c * 0.22) * 2.8 + Math.cos(c * 0.45) * 1.5;
+        const px = c + wobbleX;
+        const py = r + wobbleY;
+
+        // Solo natural do tile com faixas de transição de 4-6 tiles
+        let groundTile: TileType = TileType.GRASS;
+
+        if (zone === BiomeZone.MONTANHA_NEVADA) {
+          // Norte: GRASS -> FROST_GRASS (faixa de ~5 tiles) -> SNOW
+          const depthNorth = 36 - py;
+          if (depthNorth <= 5.5) {
+            groundTile = TileType.FROST_GRASS;
+          } else {
+            groundTile = TileType.SNOW;
+          }
+        } else if (zone === BiomeZone.CAMPO_LAVA) {
+          // Nordeste: GRASS -> DIRT_DARK (faixa de ~5 tiles) -> VOLCANIC_ROCK
+          const depthNE = Math.min(px - 74, 41 - py);
+          if (depthNE <= 5.5) {
+            groundTile = TileType.DIRT_DARK;
+          } else {
+            groundTile = TileType.VOLCANIC_ROCK;
+          }
+        } else if (zone === BiomeZone.FLORESTA_BAMBU) {
+          // Noroeste: GRASS -> transição orgânica -> BAMBOO_FLOOR
+          const depthNW = Math.min(46 - px, 45 - py);
+          if (depthNW <= 4.5) {
+            groundTile = TileType.GRASS;
+          } else {
+            groundTile = TileType.BAMBOO_FLOOR;
+          }
+        } else if (zone === BiomeZone.CIDADE_TANOOKI) {
+          // Este: GRASS -> transição ondulada -> COBBLESTONE
+          const depthEast = Math.min(px - 74, py - 41, 75 - py);
+          if (depthEast <= 4.5) {
+            groundTile = TileType.GRASS;
+          } else {
+            groundTile = TileType.COBBLESTONE;
+          }
+        } else if (zone === BiomeZone.HUB_CENTRAL) {
+          // Bordas do Hub Central próximas ao Norte ou Nordeste recebem um toque sutil de transição
+          if (py < 38.5 && px >= 46 && px <= 74) {
+            groundTile = TileType.FROST_GRASS;
+          } else {
+            groundTile = TileType.GRASS;
+          }
         }
 
-        let isBridge = isYoichiBridge;
-        if ((isVerticalRiver || isHorizontalRiver) && isPathCrossing) {
-          isBridge = true;
-        }
+        // Tipo de pavimento da estrada: STONE_PATH no Hub, Cidade Tanooki e Palácio; DIRT_PATH nos biomas naturais
+        const useStoneRoad =
+          isCircularPlaza ||
+          zone === BiomeZone.HUB_CENTRAL ||
+          zone === BiomeZone.CIDADE_TANOOKI ||
+          zone === BiomeZone.PALACIO_SUBAQUATICO ||
+          isYoichiIsland;
 
-        let isPath = false;
-        if (!isBridge && !isVerticalRiver && !isHorizontalRiver && !isLago && !isMontanha && !isYoichiIsland) {
-          if (isPathCrossing) isPath = true;
-        }
-
-        // Select tile index
-        if (isLago) {
-          linha.push(2); // Water
+        // Resolução final do TileType na grelha
+        if (isDeepOcean && !isRyuguCoralLagoon) {
+          linha.push(TileType.DEEP_WATER);
         } else if (isBridge) {
-          linha.push(1); // Bridge
+          linha.push(TileType.WOOD_BRIDGE);
+        } else if (isShallowWater || isRyuguCoralLagoon || (isLagoLotusCrystalWater && !isNearNPC && !isNearChest)) {
+          linha.push(TileType.SHALLOW_WATER);
         } else if (isMontanha) {
-          linha.push(3); // Mountain
-        } else if (isVerticalRiver || isHorizontalRiver) {
-          linha.push(2); // Water
-        } else if (isPath) {
-          linha.push(4); // Dirt/Stone Walking Path
-        } else if (isYoichiIsland) {
-          linha.push(4); // Decking
+          linha.push(TileType.MOUNTAIN_WALL);
+        } else if (isYatsuhashiBridge || isKyudojoPlatform || isLotusIslet) {
+          linha.push(TileType.GRASS);
+        } else if ((isRoad || isYoichiIsland) && !isBeachSand) {
+          linha.push(useStoneRoad ? TileType.STONE_PATH : TileType.DIRT_PATH);
+        } else if (isRoad && isBeachSand && zone !== BiomeZone.PALACIO_SUBAQUATICO && c < 62) {
+          linha.push(TileType.DIRT_PATH);
+        } else if (isLava) {
+          linha.push(TileType.LAVA);
+        } else if (isRiver) {
+          linha.push(TileType.DEEP_WATER);
+        } else if (isBeachSand) {
+          linha.push(TileType.BEACH_SAND);
         } else {
-          linha.push(0); // Regular ground
+          linha.push(groundTile);
         }
       }
       this.mapaMatriz.push(linha);
     }
 
-    // Populate scenery objects and sports installations
+    // Populate scenery objects, biome landmarks, and sports installations
+    this.bambooLandmarks.populateFromWorld(
+      this.COLS,
+      this.ROWS,
+      (gx, gy) => {
+        const t = this.mapaMatriz[gy]?.[gx];
+        return t === TileType.BAMBOO_FLOOR || t === TileType.GRASS;
+      },
+      (gx, gy) => {
+        const t = this.mapaMatriz[gy]?.[gx];
+        return t === TileType.DIRT_PATH || t === TileType.STONE_PATH || t === TileType.WOOD_BRIDGE;
+      }
+    );
+    this.snowLandmarks.populateFromWorld(
+      this.COLS,
+      this.ROWS,
+      (gx, gy) => {
+        const t = this.mapaMatriz[gy]?.[gx];
+        return t === TileType.SNOW || t === TileType.FROST_GRASS;
+      },
+      (gx, gy) => {
+        const t = this.mapaMatriz[gy]?.[gx];
+        return t === TileType.DIRT_PATH || t === TileType.STONE_PATH || t === TileType.WOOD_BRIDGE;
+      }
+    );
+    this.lavaLandmarks.populateFromWorld(
+      this.COLS,
+      this.ROWS,
+      (gx, gy) => {
+        const t = this.mapaMatriz[gy]?.[gx];
+        return t === TileType.VOLCANIC_ROCK || t === TileType.DIRT_DARK;
+      },
+      (gx, gy) => {
+        const t = this.mapaMatriz[gy]?.[gx];
+        return t === TileType.DIRT_PATH || t === TileType.STONE_PATH || t === TileType.WOOD_BRIDGE;
+      }
+    );
+    this.lotusLandmarks.populateFromWorld(
+      this.COLS,
+      this.ROWS,
+      (gx, gy) =>
+        gx >= 16 &&
+        gx <= 31 &&
+        gy >= 58 &&
+        gy <= 74 &&
+        this.mapaMatriz[gy]?.[gx] === TileType.SHALLOW_WATER,
+      (gx, gy) => this.mapaMatriz[gy]?.[gx] === TileType.GRASS,
+      (gx, gy) => {
+        const t = this.mapaMatriz[gy]?.[gx];
+        return t === TileType.DIRT_PATH || t === TileType.STONE_PATH || t === TileType.WOOD_BRIDGE;
+      }
+    );
+    this.beachLandmarks.populateFromWorld(
+      this.COLS,
+      this.ROWS,
+      (gx, gy) => this.mapaMatriz[gy]?.[gx] === TileType.BEACH_SAND,
+      (gx, gy) => {
+        const t = this.mapaMatriz[gy]?.[gx];
+        return t === TileType.SHALLOW_WATER || t === TileType.DEEP_WATER;
+      },
+      (gx, gy) => {
+        const t = this.mapaMatriz[gy]?.[gx];
+        return t === TileType.DIRT_PATH || t === TileType.STONE_PATH || t === TileType.WOOD_BRIDGE;
+      }
+    );
     this.popularCenarioObjetos();
+    this.construirIndiceBiomeLookup();
+    this.construirIndiceColisaoCenario();
+    this.construirIndicesEspaciaisCenario();
     this.inicializarKoiFish();
+  }
+
+  private createScratchCanvas(w: number, h: number): {
+    canvas: OffscreenCanvas | HTMLCanvasElement;
+    ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
+  } {
+    if (typeof OffscreenCanvas !== 'undefined') {
+      const canvas = new OffscreenCanvas(w, h);
+      const ctx = canvas.getContext('2d')!;
+      ctx.imageSmoothingEnabled = false;
+      return { canvas, ctx };
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
+    return { canvas, ctx };
+  }
+
+  private construirIndiceBiomeLookup(): void {
+    const total = this.COLS * this.ROWS;
+    this.biomeGrid = new Array(total);
+    this.legacyBiomeGrid = new Array(total);
+    for (let r = 0; r < this.ROWS; r++) {
+      for (let c = 0; c < this.COLS; c++) {
+        const idx = r * this.COLS + c;
+        const zone = this.computeBiomeAt(c, r);
+        this.biomeGrid[idx] = zone;
+        this.legacyBiomeGrid[idx] = zoneToLegacyBiome(zone);
+      }
+    }
+    this.terrainChunkCache.clear();
+  }
+
+  private construirIndicesEspaciaisCenario(): void {
+    this.sceneryBuckets.clear();
+    this.decalBuckets.clear();
+    this.overheadBuckets.clear();
+    this.sceneryPatinaCache = new WeakMap();
+
+    const addBucket = (map: Map<string, SceneryEntity[]>, obj: SceneryEntity) => {
+      const bc = Math.floor(obj.x / this.spatialBucketSize);
+      const br = Math.floor(obj.y / this.spatialBucketSize);
+      const key = `${bc},${br}`;
+      let arr = map.get(key);
+      if (!arr) {
+        arr = [];
+        map.set(key, arr);
+      }
+      arr.push(obj);
+    };
+
+    for (let i = 0; i < this.cenarioObjetos.length; i++) {
+      const obj = this.cenarioObjetos[i];
+      if (obj.isDecal) {
+        addBucket(this.decalBuckets, obj);
+        continue;
+      }
+
+      addBucket(this.sceneryBuckets, obj);
+      if (obj.type === 'torii' || obj.type === 'cerejeira') {
+        addBucket(this.overheadBuckets, obj);
+      }
+
+      // Pré-calcula se há transição de bioma próxima (evita 25 buscas/frame por objeto)
+      const tileR = Math.floor((obj.y + (obj.sz ? obj.sz * 0.7 : 24)) / 48);
+      const tileC = Math.floor((obj.x + (obj.sz ? obj.sz * 0.5 : 24)) / 48);
+      if (tileR >= 0 && tileR < this.ROWS && tileC >= 0 && tileC < this.COLS) {
+        const currentBiome = this.getLegacyBiomeAt(tileC, tileR);
+        let neighborBiome: string | null = null;
+        let neighborDist = 999;
+        for (let dr = -2; dr <= 2; dr++) {
+          for (let dc = -2; dc <= 2; dc++) {
+            if (dr === 0 && dc === 0) continue;
+            const nr = tileR + dr;
+            const nc = tileC + dc;
+            if (nr < 0 || nr >= this.ROWS || nc < 0 || nc >= this.COLS) continue;
+            const nb = this.getLegacyBiomeAt(nc, nr);
+            if (nb !== currentBiome) {
+              const dist = Math.abs(dr) + Math.abs(dc);
+              if (dist < neighborDist) {
+                neighborDist = dist;
+                neighborBiome = nb;
+              }
+            }
+          }
+        }
+        this.sceneryPatinaCache.set(obj, neighborBiome ? `${neighborBiome}_${neighborDist === 1 ? '1' : '2'}` : 'NONE');
+      } else {
+        this.sceneryPatinaCache.set(obj, 'NONE');
+      }
+    }
   }
 
   private popularCenarioObjetos(): void {
     const sz = this.TILE_SIZE;
 
     // 1. Hand-placed iconic Champion tournament installations
-    // Tengu (Ping Pong, Bambu)
-    this.cenarioObjetos.push({
-      id: 'mesa_pingpong',
-      type: 'mesa_pingpong',
-      x: 29 * sz,
-      y: 6 * sz,
-      baseY: 6 * sz + sz - 8,
-      sz,
-      biome: 'BAMBU',
-    });
-    this.cenarioObjetos.push({
-      id: 'tatami_spectator',
-      type: 'tatami_spectator',
-      x: 29 * sz,
-      y: 5 * sz,
-      baseY: 5 * sz + sz - 4,
-      sz,
-      biome: 'BAMBU',
-      isDecal: true,
-    });
-    this.cenarioObjetos.push({
-      id: 'nobori_tengu_1',
-      type: 'nobori_banner',
-      x: 28 * sz + 12,
-      y: 6 * sz - 10,
-      baseY: 6 * sz + sz - 6,
-      sz,
-      biome: 'BAMBU',
-      extra: { color: '#16a34a', emblem: 'pingpong' },
-    });
-    this.cenarioObjetos.push({
-      id: 'nobori_tengu_2',
-      type: 'nobori_banner',
-      x: 31 * sz + 18,
-      y: 6 * sz - 10,
-      baseY: 6 * sz + sz - 6,
-      sz,
-      biome: 'BAMBU',
-      extra: { color: '#16a34a', emblem: 'pingpong' },
-    });
-
-    // Fukuro (Escalada, Neve)
-    this.cenarioObjetos.push({
-      id: 'parede_escalada',
-      type: 'parede_escalada',
-      x: 7 * sz,
-      y: 6 * sz,
-      baseY: 6 * sz + sz - 6,
-      sz,
-      biome: 'NEVE',
-    });
-    this.cenarioObjetos.push({
-      id: 'placa_fukuro',
-      type: 'placa_sinal',
-      x: 9 * sz,
-      y: 6 * sz,
-      baseY: 6 * sz + sz - 4,
-      sz,
-      biome: 'NEVE',
-    });
-    this.cenarioObjetos.push({
-      id: 'fogueira_fukuro',
-      type: 'fogueira',
-      x: 8 * sz + 24,
-      y: 8 * sz,
-      baseY: 8 * sz + sz - 4,
-      sz,
-      biome: 'NEVE',
-    });
-
-    // Yoichi (Arquearia, Lago de Lótus)
-    this.cenarioObjetos.push({
-      id: 'suporte_bows',
-      type: 'suporte_bows',
-      x: 51 * sz,
-      y: 6 * sz,
-      baseY: 6 * sz + sz - 4,
-      sz,
-      biome: 'LAGO_LOTUS',
-    });
-    this.cenarioObjetos.push({
-      id: 'alvo_arquearia_yoichi',
-      type: 'alvo_arquearia',
-      x: 49 * sz,
-      y: 6 * sz,
-      baseY: 6 * sz + sz - 5,
-      sz,
-      biome: 'LAGO_LOTUS',
-    });
-
-    // Otohime (Nado, Palácio de Água)
-    this.cenarioObjetos.push({
-      id: 'raias_nado',
-      type: 'raias_nado',
-      x: 8 * sz,
-      y: 21 * sz,
-      baseY: 21 * sz + sz / 2,
-      sz,
-      biome: 'PALACIO_AGUA',
-      isDecal: true,
-    });
-    this.cenarioObjetos.push({
-      id: 'swim_block',
-      type: 'swim_block',
-      x: 7 * sz,
-      y: 22 * sz,
-      baseY: 22 * sz + sz - 10,
-      sz,
-      biome: 'PALACIO_AGUA',
-    });
-
-    // Tanuki (Skate, Cidade Skate)
-    this.cenarioObjetos.push({
-      id: 'rampa_skate',
-      type: 'rampa_skate',
-      x: 50 * sz,
-      y: 22 * sz,
-      baseY: 22 * sz + sz - 8,
-      sz,
-      biome: 'CIDADE_SKATE',
-    });
-    this.cenarioObjetos.push({
-      id: 'obstaculo_skate',
-      type: 'obstaculo_skate',
-      x: 52 * sz,
-      y: 22 * sz,
-      baseY: 22 * sz + sz - 6,
-      sz,
-      biome: 'CIDADE_SKATE',
-    });
-
-    // Kijimuna (Corrida, Deserto)
-    this.cenarioObjetos.push({
-      id: 'hurdle_corrida',
-      type: 'hurdle_corrida',
-      x: 13 * sz,
-      y: 37 * sz,
-      baseY: 37 * sz + sz - 6,
-      sz,
-      biome: 'DESERTO',
-    });
-
-    // Oni Supremo (Rugby, Lava)
-    this.cenarioObjetos.push({
-      id: 'trave_rugby',
-      type: 'trave_rugby',
-      x: 45 * sz,
-      y: 36 * sz,
-      baseY: 36 * sz + sz - 4,
-      sz,
-      biome: 'LAVA',
-    });
-    this.cenarioObjetos.push({
-      id: 'lava_rugby_ball',
-      type: 'lava_rugby_ball',
-      x: 44 * sz,
-      y: 37 * sz,
-      baseY: 37 * sz + sz - 4,
-      sz,
-      biome: 'LAVA',
-    });
+    // (Tengu na Floresta de Bambu é atendido pelo bambooForestLandmarks.ts)
+    // (Fukuro na Montanha Nevada é atendido integralmente pelo snowMountainLandmarks.ts)
+    // (Yoichi no Lago de Lótus é atendido integralmente pelo lotusLakeLandmarks.ts)
+    // (Tanuki na Cidade Tanooki é atendido integralmente pelo tanookiCityLandmarks.ts)
+    // (Oni Supremo no Campo de Lava é atendido integralmente pelo lavaFieldLandmarks.ts)
+    // (Kijimuna e Otohime na Praia Tropical e Ryūgū-jō são atendidos por beachAndPalaceLandmarks.ts)
 
     // 2. Iconic Shinto Torii Gates marking regional borders
     this.cenarioObjetos.push({
       id: 'torii_norte',
       type: 'torii',
-      x: 30 * sz,
-      y: 15 * sz,
-      baseY: 15 * sz + sz - 4,
+      x: 60 * sz,
+      y: 35 * sz,
+      baseY: 35 * sz + sz - 4,
       sz,
       biome: 'VILA',
     });
     this.cenarioObjetos.push({
       id: 'torii_sul',
       type: 'torii',
-      x: 30 * sz,
-      y: 34 * sz,
-      baseY: 34 * sz + sz - 4,
+      x: 60 * sz,
+      y: 56 * sz,
+      baseY: 56 * sz + sz - 4,
+      sz,
+      biome: 'VILA',
+    });
+    this.cenarioObjetos.push({
+      id: 'torii_leste',
+      type: 'torii',
+      x: 76 * sz,
+      y: 45 * sz,
+      baseY: 45 * sz + sz - 4,
+      sz,
+      biome: 'VILA',
+    });
+    this.cenarioObjetos.push({
+      id: 'torii_oeste',
+      type: 'torii',
+      x: 44 * sz,
+      y: 45 * sz,
+      baseY: 45 * sz + sz - 4,
       sz,
       biome: 'VILA',
     });
 
-    // Central Village festival banners
-    this.cenarioObjetos.push({
-      id: 'nobori_vila_1',
-      type: 'nobori_banner',
-      x: 29 * sz + 4,
-      y: 17 * sz - 12,
-      baseY: 17 * sz + sz - 6,
-      sz,
-      biome: 'VILA',
-      extra: { color: '#dc2626', emblem: 'paw' },
-    });
-    this.cenarioObjetos.push({
-      id: 'nobori_vila_2',
-      type: 'nobori_banner',
-      x: 31 * sz + 20,
-      y: 17 * sz - 12,
-      baseY: 17 * sz + sz - 6,
-      sz,
-      biome: 'VILA',
-      extra: { color: '#f59e0b', emblem: 'swords' },
-    });
-
-    // Traditional Japanese Minka Houses framing Central Village Square
-    // 1. Northwest Village Residence (Variant 0: Minka Residence with shikkui plaster & sliding lattice door)
+    // Traditional Japanese Minka Houses framing Central Village Square (outside 55-65 monument zone)
     this.cenarioObjetos.push({
       id: 'casa_minka_vila_nw',
       type: 'casa_minka',
-      x: 26 * sz,
-      y: 16 * sz,
-      baseY: 16 * sz + sz - 4,
+      x: 54 * sz,
+      y: 40 * sz,
+      baseY: 40 * sz + sz - 4,
       sz,
       biome: 'VILA',
     });
-    // 2. Northeast Tea House / Dojo Annex (Variant 1: Tea House with engawa veranda deck, indigo noren & chochin)
     this.cenarioObjetos.push({
       id: 'casa_minka_vila_ne',
       type: 'casa_minka',
-      x: 34 * sz,
-      y: 16 * sz,
-      baseY: 16 * sz + sz - 4,
+      x: 66 * sz,
+      y: 40 * sz,
+      baseY: 40 * sz + sz - 4,
       sz,
       biome: 'VILA',
     });
-    // 3. Southwest Kura Storehouse (Variant 2: Fireproof Namako-kabe diagonal grid wall & gold crest plaque)
     this.cenarioObjetos.push({
       id: 'casa_minka_vila_sw',
       type: 'casa_minka',
-      x: 26 * sz,
-      y: 20 * sz,
-      baseY: 20 * sz + sz - 4,
+      x: 54 * sz,
+      y: 48 * sz,
+      baseY: 48 * sz + sz - 4,
       sz,
       biome: 'VILA',
     });
-    // 4. Southeast Village Residence (Variant 0: Minka Residence with renji-mado lattice windows)
     this.cenarioObjetos.push({
       id: 'casa_minka_vila_se',
       type: 'casa_minka',
-      x: 34 * sz,
-      y: 20 * sz,
-      baseY: 20 * sz + sz - 4,
+      x: 66 * sz,
+      y: 48 * sz,
+      baseY: 48 * sz + sz - 4,
       sz,
       biome: 'VILA',
     });
@@ -482,74 +941,81 @@ export class MapManager {
     for (let r = 0; r < this.ROWS; r++) {
       for (let c = 0; c < this.COLS; c++) {
         const tile = this.mapaMatriz[r][c];
-        const biome = this.getBiomeAt(r, c);
+        const biome = this.getLegacyBiomeAt(c, r);
 
-        // Water Decal Exception: Lotus water lilies float organically on calm water in Lago dos Lótus
-        if (tile === 2) {
-          if (biome === 'LAGO_LOTUS' && c >= 45 && c <= 57 && r >= 3 && r <= 12) {
-            const waterHash = this.getHash(r * 4.3 + 9, c * 6.7 + 13);
-            // Group lotuses in picturesque natural lily pads
-            if (waterHash < 0.15) {
-              const jX = Math.round((this.getHash(r * 2.1, c * 3.7) - 0.5) * 16);
-              const jY = Math.round((this.getHash(c * 5.1, r * 1.9) - 0.5) * 16);
-              this.cenarioObjetos.push({
-                id: `lotus_${r}_${c}`,
-                type: 'lotus',
-                x: c * sz + jX,
-                y: r * sz + jY,
-                baseY: r * sz + sz - 2,
-                sz,
-                biome,
-                isDecal: true,
-              });
-            }
-          }
+        // 3. Water / Terrestrial ground filtering
+        if (tile === TileType.DEEP_WATER || tile === TileType.SHALLOW_WATER) {
           continue;
         }
 
-        // Only place terrestrial scenery objects on ground tile 0
-        if (tile !== 0) continue;
+        // Only place terrestrial scenery objects on walkable natural/urban ground tiles
+        const isTerrestrialGround =
+          tile === TileType.GRASS ||
+          tile === TileType.FROST_GRASS ||
+          tile === TileType.SNOW ||
+          tile === TileType.DIRT_DARK ||
+          tile === TileType.VOLCANIC_ROCK ||
+          tile === TileType.BAMBOO_FLOOR ||
+          tile === TileType.COBBLESTONE ||
+          tile === TileType.BEACH_SAND;
+
+        if (!isTerrestrialGround) continue;
 
         // Skip proximity to NPCs (3 tiles minimum) to keep interaction zones 100% clean and readable
         const isNearNPC = 
-          (Math.abs(r - 16) + Math.abs(c - 30) <= 2) || // Totem Guia
-          (Math.abs(r - 6) + Math.abs(c - 30) <= 3) ||  // Tengu
-          (Math.abs(r - 6) + Math.abs(c - 8) <= 3)  ||  // Fukuro
-          (Math.abs(r - 6) + Math.abs(c - 50) <= 3) ||  // Yoichi
-          (Math.abs(r - 22) + Math.abs(c - 8) <= 3) ||  // Otohime
-          (Math.abs(r - 22) + Math.abs(c - 51) <= 3) || // Tanuki
-          (Math.abs(r - 37) + Math.abs(c - 12) <= 3) || // Kijimuna
-          (Math.abs(r - 37) + Math.abs(c - 45) <= 3);   // Oni
+          (Math.abs(r - 42) + Math.abs(c - 60) <= 3) || // Totem Guia
+          (Math.abs(r - 22) + Math.abs(c - 22) <= 3) || // Tengu
+          (Math.abs(r - 16) + Math.abs(c - 60) <= 3) || // Fukuro
+          (Math.abs(r - 67) + Math.abs(c - 22) <= 3) || // Yoichi
+          (Math.abs(r - 80) + Math.abs(c - 100) <= 3) || // Otohime
+          (Math.abs(r - 58) + Math.abs(c - 97) <= 3) || // Tanuki
+          (Math.abs(r - 81) + Math.abs(c - 64) <= 3) || // Kijimuna
+          (Math.abs(r - 20) + Math.abs(c - 97) <= 3) || // Oni
+          (c >= 80 && c <= 86 && r >= 25 && r <= 30) || // Homura + Forja Vulcânica
+          (c >= 93 && c <= 100 && r >= 24 && r <= 29) || // Treinador Goro + Campo Tático de Treino
+          (c >= 106 && c <= 111 && r >= 21 && r <= 25) || // Alquimista Kagura + Caldeirões Luminosos
+          (c >= 16 && c <= 22 && r >= 42 && r <= 47) || // Mestre Kenji + Campo de Arco (Praia do Arqueiro)
+          (c >= 10 && c <= 15 && r >= 51 && r <= 56) || // Construtor Takumi + Estaleiro Naval
+          (c >= 23 && c <= 25 && r >= 59 && r <= 60) || // Mergulhadora Shiori + Rochas Costeiras
+          (c >= 89 && c <= 90 && r >= 77 && r <= 78) || // Tamborileiro Ren + Grande Tambor Taiko
+          (c >= 84 && c <= 85 && r >= 83 && r <= 85);   // Faroleiro Sora + Farol Costeiro
 
         // Skip proximity to reward chests (1 tile)
         const isNearChest =
-          (Math.abs(r - 12) + Math.abs(c - 15) <= 1) ||
-          (Math.abs(r - 5) + Math.abs(c - 25) <= 1) ||
-          (Math.abs(r - 25) + Math.abs(c - 5) <= 1) ||
-          (Math.abs(r - 25) + Math.abs(c - 35) <= 1);
+          (Math.abs(r - 20) + Math.abs(c - 32) <= 1) ||
+          (Math.abs(r - 10) + Math.abs(c - 65) <= 1) ||
+          (Math.abs(r - 72) + Math.abs(c - 15) <= 1) ||
+          (Math.abs(r - 52) + Math.abs(c - 88) <= 1) ||
+          (Math.abs(r - 16) + Math.abs(c - 108) <= 1) ||
+          (Math.abs(r - 80) + Math.abs(c - 88) <= 1);
 
-        if (isNearNPC || isNearChest) continue;
+        const isNearSpawn = Math.abs(r - 45) + Math.abs(c - 60) <= 2;
+        const isReservedHubPlaza = c >= 55 && c <= 65 && r >= 40 && r <= 50;
+        const isNearVillager = this.villagerManager.isNearAnyVillagerTile(c, r, 1);
+
+        if (isNearNPC || isNearChest || isNearSpawn || isReservedHubPlaza || isNearVillager) continue;
 
         // Skip hand-placed tournament equipment tiles & Village Minka houses
-        if ((r === 6 && c === 29) || (r === 5 && c === 29) ||
-            (r === 6 && c === 7) || (r === 6 && c === 9) ||
-            (r === 6 && c === 51) || (r === 6 && c === 49) ||
-            (r === 21 && c === 8) || (r === 22 && c === 7) ||
-            (r === 22 && c === 50) || (r === 22 && c === 52) ||
-            (r === 37 && c === 13) || (r === 37 && c === 44) ||
-            (r === 36 && c === 45) || (c === 30 && r === 15) ||
-            (c === 30 && r === 34) ||
-            (r === 16 && c === 26) || (r === 16 && c === 34) ||
-            (r === 20 && c === 26) || (r === 20 && c === 34)) {
+        if ((r === 22 && (c >= 20 && c <= 23)) ||
+            (r === 16 && (c === 59 || c === 61)) || (r === 18 && c === 60) ||
+            (r === 67 && (c === 21 || c === 23)) ||
+            (r === 80 && c === 100) ||
+            (r === 58 && (c === 96 || c === 98)) ||
+            (r === 81 && c === 64) ||
+            (r === 20 && (c === 96 || c === 98)) ||
+            (r === 35 && c === 60) || (r === 56 && c === 60) ||
+            (r === 45 && c === 76) || (r === 45 && c === 44) ||
+            (r === 40 && (c === 54 || c === 66)) || (r === 48 && (c === 54 || c === 66))) {
           continue;
         }
 
         // Check adjacency to paths (for intentional roadside placement)
+        const isPathTile = (t: number) => t === TileType.STONE_PATH || t === TileType.DIRT_PATH;
         const isAdjacentToPath = (
-          (r > 0 && this.mapaMatriz[r - 1][c] === 4) ||
-          (r < this.ROWS - 1 && this.mapaMatriz[r + 1][c] === 4) ||
-          (c > 0 && this.mapaMatriz[r][c - 1] === 4) ||
-          (c < this.COLS - 1 && this.mapaMatriz[r][c + 1] === 4)
+          (r > 0 && isPathTile(this.mapaMatriz[r - 1][c])) ||
+          (r < this.ROWS - 1 && isPathTile(this.mapaMatriz[r + 1][c])) ||
+          (c > 0 && isPathTile(this.mapaMatriz[r][c - 1])) ||
+          (c < this.COLS - 1 && isPathTile(this.mapaMatriz[r][c + 1]))
         );
 
         // Low-frequency continuous cluster noise determines ecological zones
@@ -568,169 +1034,45 @@ export class MapManager {
         const posY = Math.max(6, Math.min(this.ROWS * sz - sz - 6, r * sz + jY));
         const baseY = posY + sz - 4; // Precise depth sorting anchor
 
-        // 1. NEVE (Alpine Peaks of Fukuro)
+        // 1. NEVE (Montanha Nevada do Fukuro — Paredão, Cabanas Chise, Pinheiros, Corujas e Pontes geridos por SnowMountainLandmarksManager)
         if (biome === 'NEVE') {
-          if (isPerimeterRim) {
-            // Coastal rim: Only low alpine boulders to avoid tree canopy cutoffs
-            if (hash < 0.32) {
-              this.cenarioObjetos.push({ id: `rocha_alpina_${r}_${c}`, type: 'rocha_alpina', x: posX, y: posY, baseY, sz, biome });
-            }
-          } else if (cluster >= 0.52) {
-            if (hash < 0.28) {
-              this.cenarioObjetos.push({ id: `pinheiro_${r}_${c}`, type: 'pinheiro_neve', x: posX, y: posY, baseY, sz, biome });
-              if (hash < 0.10) {
-                this.cenarioObjetos.push({ id: `rocha_alpina_${r}_${c}`, type: 'rocha_alpina', x: posX + 14, y: posY + 10, baseY: baseY + 2, sz, biome });
-              }
-            } else if (hash >= 0.28 && hash < 0.38) {
-              this.cenarioObjetos.push({ id: `rocha_alpina_${r}_${c}`, type: 'rocha_alpina', x: posX, y: posY, baseY, sz, biome });
-            }
-          } else if (cluster >= 0.34 && cluster < 0.52) {
-            if (hash < 0.08) {
-              this.cenarioObjetos.push({ id: `boneco_${r}_${c}`, type: 'boneco_neve', x: posX, y: posY, baseY, sz, biome });
-            } else if (hash >= 0.08 && hash < 0.14) {
-              this.cenarioObjetos.push({ id: `pinheiro_${r}_${c}`, type: 'pinheiro_neve', x: posX, y: posY, baseY, sz, biome });
-            } else if (hash >= 0.14 && hash < 0.17 && isAdjacentToPath) {
-              this.cenarioObjetos.push({ id: `fogueira_${r}_${c}`, type: 'fogueira', x: posX, y: posY, baseY, sz, biome });
-            }
-          }
+          // Substituído integralmente pelos marcos 16-bits curados de snowMountainLandmarks.ts
 
-        // 2. BAMBU (Sacred Grove of Tengu)
+        // 2. BAMBU (Sacred Grove of Tengu — canaviais, Dojo, Shishi-odoshi, lanternas e placas geridos por BambooForestLandmarksManager)
         } else if (biome === 'BAMBU') {
-          if (isPerimeterRim) {
-            // Coastal rim: Zen garden riverstones
-            if (hash < 0.35) {
+          const insideDojoOrTenguZone =
+            (c >= 11 && c <= 24 && r >= 8 && r <= 24) || isAdjacentToPath;
+          if (!insideDojoOrTenguZone) {
+            if (isPerimeterRim) {
+              if (hash < 0.25) {
+                this.cenarioObjetos.push({ id: `pedra_zen_${r}_${c}`, type: 'pedra_zen', x: posX, y: posY, baseY, sz, biome });
+              }
+            } else if (cluster >= 0.44 && hash >= 0.44 && hash < 0.49) {
               this.cenarioObjetos.push({ id: `pedra_zen_${r}_${c}`, type: 'pedra_zen', x: posX, y: posY, baseY, sz, biome });
-            }
-          } else if (cluster >= 0.44) {
-            if (hash < 0.42) {
-              this.cenarioObjetos.push({ id: `bambu_${r}_${c}`, type: 'bambu', x: posX, y: posY, baseY, sz, biome });
-            } else if (hash >= 0.42 && hash < 0.47) {
-              this.cenarioObjetos.push({ id: `pedra_zen_${r}_${c}`, type: 'pedra_zen', x: posX, y: posY, baseY, sz, biome });
-            } else if (hash >= 0.47 && hash < 0.51) {
+            } else if (cluster >= 0.44 && hash >= 0.49 && hash < 0.52) {
               this.cenarioObjetos.push({ id: `jizo_${r}_${c}`, type: 'estatua_jizo', x: posX, y: posY, baseY, sz, biome });
             }
-          } else if (cluster >= 0.30 && cluster < 0.44) {
-            if (hash < 0.07) {
-              this.cenarioObjetos.push({ id: `pagoda_${r}_${c}`, type: 'pagoda', x: posX, y: posY, baseY, sz, biome });
-            } else if (hash >= 0.07 && hash < 0.11) {
-              this.cenarioObjetos.push({ id: `shishi_${r}_${c}`, type: 'shishi_odoshi', x: posX, y: posY, baseY, sz, biome });
-            } else if (hash >= 0.11 && hash < 0.18) {
-              this.cenarioObjetos.push({ id: `bambu_${r}_${c}`, type: 'bambu', x: posX, y: posY, baseY, sz, biome });
-            }
           }
 
-        // 3. LAGO_LOTUS (Archery Wetlands of Yoichi)
+        // 3. LAGO_LOTUS (Lago de Lótus do Yoichi — Kyūdōjō, Alvos Mato, Pontes Yatsuhashi, Nenúfares, Salgueiros e Carpas geridos por LotusLakeLandmarksManager)
         } else if (biome === 'LAGO_LOTUS') {
-          if (isPerimeterRim) {
-            // Coastal rim: Low shoreline rocks
-            if (hash < 0.28) {
-              this.cenarioObjetos.push({ id: `pedra_zen_${r}_${c}`, type: 'pedra_zen', x: posX, y: posY, baseY, sz, biome });
-            }
-          } else if (cluster >= 0.45) {
-            if (hash < 0.22) {
-              this.cenarioObjetos.push({ id: `cerejeira_${r}_${c}`, type: 'cerejeira', x: posX, y: posY, baseY, sz, biome });
-              if (hash < 0.08) {
-                this.cenarioObjetos.push({ id: `pedra_zen_${r}_${c}`, type: 'pedra_zen', x: posX + 12, y: posY + 8, baseY: baseY + 2, sz, biome });
-              }
-            } else if (hash >= 0.22 && hash < 0.32) {
-              this.cenarioObjetos.push({ id: `salgueiro_${r}_${c}`, type: 'salgueiro', x: posX, y: posY, baseY, sz, biome });
-            }
-          } else if (cluster >= 0.30 && cluster < 0.45) {
-            if (hash < 0.09) {
-              this.cenarioObjetos.push({ id: `alvo_${r}_${c}`, type: 'alvo_arquearia', x: posX, y: posY, baseY, sz, biome });
-            } else if (hash >= 0.09 && hash < 0.14) {
-              this.cenarioObjetos.push({ id: `barco_${r}_${c}`, type: 'barco', x: posX, y: posY, baseY, sz, biome });
-            } else if (hash >= 0.14 && hash < 0.20) {
-              this.cenarioObjetos.push({ id: `pedra_zen_${r}_${c}`, type: 'pedra_zen', x: posX, y: posY, baseY, sz, biome });
-            }
-          }
+          // Substituído integralmente pelos marcos 16-bits curados de lotusLakeLandmarks.ts
 
-        // 4. PALACIO_AGUA (Sunken Coral Sanctuary of Otohime)
+        // 4. PALACIO_AGUA (Palácio Subaquático Ryūgū-jō — Cais de Coral, Portal, Vórtice e Tartaruga geridos por BeachAndPalaceLandmarksManager)
         } else if (biome === 'PALACIO_AGUA') {
-          if (isPerimeterRim) {
-            if (hash < 0.25) {
-              this.cenarioObjetos.push({ id: `coral_${r}_${c}`, type: 'coral', x: posX, y: posY, baseY, sz, biome });
-            }
-          } else if (cluster >= 0.46) {
-            if (hash < 0.24) {
-              this.cenarioObjetos.push({ id: `coral_${r}_${c}`, type: 'coral', x: posX, y: posY, baseY, sz, biome });
-            } else if (hash >= 0.24 && hash < 0.32) {
-              this.cenarioObjetos.push({ id: `estrela_${r}_${c}`, type: 'estrela_do_mar', x: posX, y: posY, baseY, sz, biome, isDecal: true });
-            }
-          } else if (cluster >= 0.32 && cluster < 0.46) {
-            if (hash < 0.09) {
-              this.cenarioObjetos.push({ id: `coluna_${r}_${c}`, type: 'coluna_aquatica', x: posX, y: posY, baseY, sz, biome });
-            } else if (hash >= 0.09 && hash < 0.16) {
-              this.cenarioObjetos.push({ id: `coral_${r}_${c}`, type: 'coral', x: posX, y: posY, baseY, sz, biome });
-            }
-          }
+          // Substituído integralmente pelos marcos 16-bits curados de beachAndPalaceLandmarks.ts
 
-        // 5. CIDADE_SKATE (Urban Plaza of Tanuki)
+        // 5. CIDADE_SKATE (Cidade Tanooki — Pista de Skate, Machiyas, Chōchin, néon, estátuas e mobiliário geridos por TanookiCityLandmarksManager)
         } else if (biome === 'CIDADE_SKATE') {
-          if (isPerimeterRim) {
-            // Coastal rim: Low training cones
-            if (hash < 0.20) {
-              this.cenarioObjetos.push({ id: `cone_${r}_${c}`, type: 'cone_skate', x: posX, y: posY, baseY, sz, biome });
-            }
-          } else if (isAdjacentToPath) {
-            if (hash < 0.18) {
-              this.cenarioObjetos.push({ id: `poste_${r}_${c}`, type: 'poste_cidade', x: posX, y: posY, baseY, sz, biome });
-            } else if (hash >= 0.18 && hash < 0.26) {
-              this.cenarioObjetos.push({ id: `cone_${r}_${c}`, type: 'cone_skate', x: posX, y: posY, baseY, sz, biome });
-            }
-          } else if (cluster >= 0.48) {
-            if (hash < 0.16) {
-              this.cenarioObjetos.push({ id: `obstaculo_${r}_${c}`, type: 'obstaculo_skate', x: posX, y: posY, baseY, sz, biome });
-            } else if (hash >= 0.16 && hash < 0.24) {
-              this.cenarioObjetos.push({ id: `cone_${r}_${c}`, type: 'cone_skate', x: posX, y: posY, baseY, sz, biome });
-            }
-          }
+          // Substituído integralmente pelos marcos 16-bits curados de tanookiCityLandmarks.ts
 
-        // 6. DESERTO (Wind-Swept Dunes of Kijimuna)
+        // 6. DESERTO / BEACH_SUL (Praia Tropical dos Kijimuna — Pista de Maratona, Coqueiros, Guarda-sóis, Barcos e Caranguejos geridos por BeachAndPalaceLandmarksManager)
         } else if (biome === 'DESERTO') {
-          if (isPerimeterRim) {
-            // Coastal rim: Low tumbleweed/scrub or fossils
-            if (hash < 0.18) {
-              this.cenarioObjetos.push({ id: `fossil_${r}_${c}`, type: 'fossil', x: posX, y: posY, baseY, sz, biome, isDecal: true });
-            } else if (hash >= 0.18 && hash < 0.32) {
-              this.cenarioObjetos.push({ id: `arbusto_${r}_${c}`, type: 'arbusto_deserto', x: posX, y: posY, baseY, sz, biome });
-            }
-          } else if (cluster >= 0.54) {
-            if (hash < 0.22) {
-              this.cenarioObjetos.push({ id: `cacto_${r}_${c}`, type: 'cacto', x: posX, y: posY, baseY, sz, biome });
-            } else if (hash >= 0.22 && hash < 0.30) {
-              this.cenarioObjetos.push({ id: `arbusto_${r}_${c}`, type: 'arbusto_deserto', x: posX, y: posY, baseY, sz, biome });
-            }
-          } else if (cluster >= 0.36 && cluster < 0.54) {
-            if (hash < 0.08) {
-              this.cenarioObjetos.push({ id: `ruina_${r}_${c}`, type: 'ruina_deserto', x: posX, y: posY, baseY, sz, biome });
-            } else if (hash >= 0.08 && hash < 0.14) {
-              this.cenarioObjetos.push({ id: `fossil_${r}_${c}`, type: 'fossil', x: posX, y: posY, baseY, sz, biome, isDecal: true });
-            } else if (hash >= 0.14 && hash < 0.20) {
-              this.cenarioObjetos.push({ id: `arbusto_${r}_${c}`, type: 'arbusto_deserto', x: posX, y: posY, baseY, sz, biome });
-            }
-          }
+          // Substituído integralmente pelos marcos 16-bits curados de beachAndPalaceLandmarks.ts
 
-        // 7. LAVA (Obsidian Badlands of Oni)
+        // 7. LAVA (Campo de Lava dos Oni — Arena de Rugby, Vulcão, Géisers, Totens e Árvores Carbonizadas geridos por LavaFieldLandmarksManager)
         } else if (biome === 'LAVA') {
-          if (isPerimeterRim) {
-            // Coastal rim: Low basalt sea rocks
-            if (hash < 0.30) {
-              this.cenarioObjetos.push({ id: `rocha_basalto_${r}_${c}`, type: 'rocha_basalto', x: posX, y: posY, baseY, sz, biome });
-            }
-          } else if (cluster >= 0.48) {
-            if (hash < 0.22) {
-              this.cenarioObjetos.push({ id: `rocha_basalto_${r}_${c}`, type: 'rocha_basalto', x: posX, y: posY, baseY, sz, biome });
-            } else if (hash >= 0.22 && hash < 0.32) {
-              this.cenarioObjetos.push({ id: `cristal_${r}_${c}`, type: 'cristal_lava', x: posX, y: posY, baseY, sz, biome });
-            }
-          } else if (cluster >= 0.35 && cluster < 0.48) {
-            if (hash < 0.10) {
-              this.cenarioObjetos.push({ id: `cristal_${r}_${c}`, type: 'cristal_lava', x: posX, y: posY, baseY, sz, biome });
-            } else if (hash >= 0.10 && hash < 0.18) {
-              this.cenarioObjetos.push({ id: `rocha_basalto_${r}_${c}`, type: 'rocha_basalto', x: posX, y: posY, baseY, sz, biome });
-            }
-          }
+          // Substituído integralmente pelos marcos 16-bits curados de lavaFieldLandmarks.ts
 
         // 8. VILA (Central Champion Island Hub & Countryside)
         } else if (biome === 'VILA') {
@@ -775,14 +1117,8 @@ export class MapManager {
   }
 
   private inicializarKoiFish(): void {
-    this.koiFish = [
-      { x: 50 * 48, y: 7 * 48, targetX: 52 * 48, targetY: 5 * 48, angle: 0.2, speed: 18, colorType: 'kohaku', tailPhase: 0 },
-      { x: 53 * 48, y: 6 * 48, targetX: 49 * 48, targetY: 8 * 48, angle: 2.1, speed: 22, colorType: 'ogon', tailPhase: 1.5 },
-      { x: 48 * 48, y: 4 * 48, targetX: 53 * 48, targetY: 4 * 48, angle: 0.8, speed: 15, colorType: 'showa', tailPhase: 3.1 },
-      { x: 19 * 48, y: 8 * 48, targetX: 19 * 48, targetY: 13 * 48, angle: 1.5, speed: 20, colorType: 'kohaku', tailPhase: 0.8 },
-      { x: 41 * 48, y: 10 * 48, targetX: 41 * 48, targetY: 6 * 48, angle: -1.5, speed: 19, colorType: 'ogon', tailPhase: 2.4 },
-      { x: 25 * 48, y: 14 * 48, targetX: 35 * 48, targetY: 14 * 48, angle: 0.1, speed: 24, colorType: 'kohaku', tailPhase: 4.2 },
-    ];
+    // Carpas do Lago de Lótus e vida marinha da Praia Tropical / Ryūgū-jō são geridas por seus respectivos LandmarkManagers
+    this.koiFish = [];
   }
 
   private gerarTexturasPixelArt(): void {
@@ -1533,13 +1869,452 @@ export class MapManager {
       ctxLL.fill();
     }
     this.texturas.lagoLotus = canvasLL;
+
+    // 14. Relva Gelada (FROST_GRASS) - Transição orgânica Norte entre Hub e Neve
+    const canvasFG = document.createElement('canvas');
+    canvasFG.width = sz; canvasFG.height = sz;
+    const ctxFG = canvasFG.getContext('2d')!;
+    ctxFG.fillStyle = '#2d4f4f';
+    ctxFG.fillRect(0, 0, sz, sz);
+    ctxFG.fillStyle = '#3d6d68';
+    ctxFG.fillRect(0, 0, sz, sz - 2);
+    ctxFG.fillStyle = '#5c938a';
+    for (let y = 0; y < sz; y += 8) {
+      for (let x = 0; x < sz; x += 8) {
+        if ((x + y) % 3 === 0) {
+          ctxFG.fillRect(x, y, 7, 7);
+          ctxFG.fillStyle = '#99c7c0';
+          ctxFG.fillRect(x + 1, y + 1, 4, 2);
+          ctxFG.fillStyle = '#5c938a';
+        }
+      }
+    }
+    ctxFG.fillStyle = '#e0f2fe';
+    for (let i = 0; i < 16; i++) {
+      const fx = Math.floor(prng(i * 17.3 + 5) * (sz - 6)) + 3;
+      const fy = Math.floor(prng(i * 23.9 + 11) * (sz - 6)) + 3;
+      ctxFG.fillRect(fx, fy, 2, 2);
+      ctxFG.fillStyle = '#ffffff';
+      ctxFG.fillRect(fx, fy, 1, 1);
+      ctxFG.fillStyle = '#e0f2fe';
+    }
+    this.texturas.frostGrass = canvasFG;
+
+    // 15. Terra Árida Escura (DIRT_DARK) - Transição Nordeste para Campo de Lava
+    const canvasDD = document.createElement('canvas');
+    canvasDD.width = sz; canvasDD.height = sz;
+    const ctxDD = canvasDD.getContext('2d')!;
+    ctxDD.fillStyle = '#29211d';
+    ctxDD.fillRect(0, 0, sz, sz);
+    ctxDD.fillStyle = '#3d302a';
+    ctxDD.fillRect(0, 0, sz, sz - 2);
+    ctxDD.fillStyle = '#57443b';
+    for (let i = 0; i < 20; i++) {
+      const dx = Math.floor(prng(i * 19.7 + 7) * (sz - 8)) + 2;
+      const dy = Math.floor(prng(i * 29.1 + 13) * (sz - 8)) + 2;
+      ctxDD.fillRect(dx, dy, 6, 4);
+    }
+    ctxDD.fillStyle = '#1c1613';
+    for (let i = 0; i < 12; i++) {
+      const cx = Math.floor(prng(i * 13.3 + 3) * (sz - 10)) + 4;
+      const cy = Math.floor(prng(i * 31.7 + 9) * (sz - 10)) + 4;
+      ctxDD.fillRect(cx, cy, 5, 1.2);
+    }
+    ctxDD.fillStyle = '#a16207';
+    for (let i = 0; i < 8; i++) {
+      const px = Math.floor(prng(i * 41.1 + 17) * (sz - 6)) + 3;
+      const py = Math.floor(prng(i * 47.3 + 21) * (sz - 6)) + 3;
+      ctxDD.fillRect(px, py, 2, 1.5);
+    }
+    this.texturas.dirtDark = canvasDD;
+
+    // 16. Rocha Vulcânica Transitável (VOLCANIC_ROCK) - Basalto escuro do Campo de Lava
+    const canvasVR = document.createElement('canvas');
+    canvasVR.width = sz; canvasVR.height = sz;
+    const ctxVR = canvasVR.getContext('2d')!;
+    ctxVR.fillStyle = '#141213';
+    ctxVR.fillRect(0, 0, sz, sz);
+    ctxVR.fillStyle = '#242022';
+    ctxVR.fillRect(0, 0, sz, sz - 2);
+    ctxVR.fillStyle = '#363034';
+    for (let y = 0; y < sz; y += 16) {
+      for (let x = 0; x < sz; x += 16) {
+        if ((x + y) % 32 === 0) ctxVR.fillRect(x + 1, y + 1, 13, 13);
+      }
+    }
+    ctxVR.fillStyle = '#7c2d12';
+    for (let i = 0; i < 6; i++) {
+      const vx = Math.floor(prng(i * 21.7 + 5) * (sz - 12)) + 4;
+      const vy = Math.floor(prng(i * 33.1 + 9) * (sz - 12)) + 4;
+      ctxVR.fillRect(vx, vy, 7, 1.5);
+      ctxVR.fillStyle = '#ea580c';
+      ctxVR.fillRect(vx + 2, vy, 3, 1);
+      ctxVR.fillStyle = '#7c2d12';
+    }
+    this.texturas.volcanicRock = canvasVR;
+
+    // 17. Solo de Bambu (BAMBOO_FLOOR) - Musgo úmido e folhas de bambu secas a Noroeste
+    const canvasBF = document.createElement('canvas');
+    canvasBF.width = sz; canvasBF.height = sz;
+    const ctxBF = canvasBF.getContext('2d')!;
+    ctxBF.drawImage(canvasGE, 0, 0);
+    // Tapete adicional de folhas secas douradas de bambu
+    for (let i = 0; i < 14; i++) {
+      const bx = Math.floor(prng(i * 27.3 + 5) * (sz - 10)) + 5;
+      const by = Math.floor(prng(i * 39.7 + 13) * (sz - 10)) + 5;
+      ctxBF.fillStyle = '#052e16';
+      ctxBF.fillRect(bx, by + 1.5, 6, 1.5);
+      ctxBF.fillStyle = i % 2 === 0 ? '#d97706' : '#84cc16';
+      ctxBF.fillRect(bx, by, 6, 1.2);
+    }
+    this.texturas.bambooFloor = canvasBF;
+
+    // 18. Calçada Urbana (COBBLESTONE) - Cidade Tanooki a Este
+    const canvasCobble = document.createElement('canvas');
+    canvasCobble.width = sz; canvasCobble.height = sz;
+    const ctxCb = canvasCobble.getContext('2d')!;
+    ctxCb.fillStyle = '#334155';
+    ctxCb.fillRect(0, 0, sz, sz);
+    const stonePalette = ['#64748b', '#94a3b8', '#475569', '#78716c'];
+    for (let row = 0; row < 4; row++) {
+      const offset = (row % 2) * 8;
+      for (let col = -1; col < 5; col++) {
+        const sx = col * 16 + offset;
+        const sy = row * 16;
+        ctxCb.fillStyle = stonePalette[(row * 5 + col + 8) % stonePalette.length];
+        ctxCb.fillRect(sx + 1, sy + 1, 14, 14);
+        ctxCb.fillStyle = 'rgba(255, 255, 255, 0.16)';
+        ctxCb.fillRect(sx + 1, sy + 1, 14, 2);
+        ctxCb.fillStyle = 'rgba(15, 23, 42, 0.25)';
+        ctxCb.fillRect(sx + 1, sy + 13, 14, 2);
+      }
+    }
+    this.texturas.cobblestone = canvasCobble;
   }
 
   public isWaterAt(x: number, y: number): boolean {
     const c = Math.floor(x / this.TILE_SIZE);
     const r = Math.floor(y / this.TILE_SIZE);
     if (r < 0 || r >= this.ROWS || c < 0 || c >= this.COLS || !this.mapaMatriz[r]) return false;
-    return this.mapaMatriz[r][c] === 2;
+    const tile = this.mapaMatriz[r][c];
+    return tile === TileType.DEEP_WATER || tile === TileType.SHALLOW_WATER;
+  }
+
+  /**
+   * Retorna o tipo exato de tile em coordenadas de mundo (píxeis).
+   */
+  public getTileAt(worldX: number, worldY: number): TileType {
+    const gx = Math.floor(worldX / this.TILE_SIZE);
+    const gy = Math.floor(worldY / this.TILE_SIZE);
+    if (gx < 0 || gx >= this.COLS || gy < 0 || gy >= this.ROWS || !this.mapaMatriz[gy]) {
+      return TileType.DEEP_WATER;
+    }
+    const raw = this.mapaMatriz[gy][gx] as TileType;
+    if (raw === TileType.DEEP_WATER && this.getLegacyBiomeAt(gx, gy) === 'LAVA') {
+      return TileType.LAVA;
+    }
+    return raw;
+  }
+
+  /**
+   * Tabela de Colisão (isWalkable):
+   * - Transitáveis: GRASS, FROST_GRASS, SNOW, DIRT_DARK, VOLCANIC_ROCK, BAMBOO_FLOOR,
+   *                 COBBLESTONE, BEACH_SAND, STONE_PATH, DIRT_PATH, WOOD_BRIDGE, SHALLOW_WATER.
+   * - Bloqueados:   DEEP_WATER, LAVA, MOUNTAIN_WALL.
+   */
+  public isWalkable(tileX: number, tileY: number): boolean {
+    if (tileX < 0 || tileX >= this.COLS || tileY < 0 || tileY >= this.ROWS) return false;
+    if (this.beachLandmarks.isPierWalkable(tileX, tileY)) return true;
+    if (this.snowLandmarks.isIceBridgeWalkable(tileX, tileY)) return true;
+    if (!this.mapaMatriz[tileY]) return false;
+    const tile = this.mapaMatriz[tileY][tileX];
+    return (
+      tile === TileType.GRASS ||
+      tile === TileType.FROST_GRASS ||
+      tile === TileType.SNOW ||
+      tile === TileType.DIRT_DARK ||
+      tile === TileType.VOLCANIC_ROCK ||
+      tile === TileType.BAMBOO_FLOOR ||
+      tile === TileType.COBBLESTONE ||
+      tile === TileType.BEACH_SAND ||
+      tile === TileType.SHALLOW_WATER ||
+      tile === TileType.STONE_PATH ||
+      tile === TileType.DIRT_PATH ||
+      tile === TileType.WOOD_BRIDGE
+    );
+  }
+
+  /**
+   * Calcula dimensões visuais, ponto de ordenação (sortY), hitbox de base e elegibilidade
+   * para transparência inteligente (0.72) de cada objeto de cenário.
+   */
+  public getSceneryMetadata(obj: SceneryEntity): {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    sortY: number;
+    hitbox: EntityHitbox;
+    occludable: boolean;
+    shadowRadiusX: number;
+  } {
+    const sz = obj.sz || this.TILE_SIZE;
+    const sortY = obj.baseY;
+
+    switch (obj.type) {
+      case 'cerejeira':
+      case 'pinheiro':
+      case 'pinheiro_neve':
+      case 'salgueiro':
+        return {
+          x: obj.x - 10,
+          y: obj.y - 38,
+          width: sz + 20,
+          height: sz + 38,
+          sortY,
+          // Apenas o tronco na base bloqueia os pés; a copa alta permite passar por trás
+          hitbox: {
+            offsetX: (sz + 20) * 0.5 - 8,
+            offsetY: sz + 24,
+            width: 16,
+            height: 10,
+          },
+          occludable: true,
+          shadowRadiusX: 22,
+        };
+
+      case 'bambu':
+        return {
+          x: obj.x - 4,
+          y: obj.y - 38,
+          width: sz + 8,
+          height: sz + 38,
+          sortY,
+          hitbox: {
+            offsetX: (sz + 8) * 0.5 - 8,
+            offsetY: sz + 24,
+            width: 16,
+            height: 10,
+          },
+          occludable: true,
+          shadowRadiusX: 18,
+        };
+
+      case 'casa_minka':
+        return {
+          x: obj.x - 6,
+          y: obj.y - 14,
+          width: sz + 12,
+          height: sz + 14,
+          sortY,
+          // Fundação na base; Lucky passa atrás do telhado com transparência 0.72
+          hitbox: {
+            offsetX: 8,
+            offsetY: sz + 2,
+            width: sz - 4,
+            height: 10,
+          },
+          occludable: true,
+          shadowRadiusX: 28,
+        };
+
+      case 'pagoda':
+        return {
+          x: obj.x - 4,
+          y: obj.y - 28,
+          width: sz + 8,
+          height: sz + 28,
+          sortY,
+          hitbox: {
+            offsetX: 12,
+            offsetY: sz + 16,
+            width: sz - 16,
+            height: 10,
+          },
+          occludable: true,
+          shadowRadiusX: 24,
+        };
+
+      case 'torii':
+        return {
+          x: obj.x - 8,
+          y: obj.y - 16,
+          width: sz + 16,
+          height: sz + 16,
+          sortY,
+          // Vão livre sob o arco Torii para passagem pelas estradas principais
+          hitbox: { offsetX: 0, offsetY: 0, width: 0, height: 0 },
+          occludable: true,
+          shadowRadiusX: 22,
+        };
+
+      case 'poste_cidade':
+      case 'coluna_aquatica':
+      case 'trave_rugby':
+        return {
+          x: obj.x,
+          y: obj.y - 24,
+          width: sz,
+          height: sz + 24,
+          sortY,
+          hitbox: {
+            offsetX: sz * 0.5 - 8,
+            offsetY: sz + 12,
+            width: 16,
+            height: 10,
+          },
+          occludable: true,
+          shadowRadiusX: 15,
+        };
+
+      case 'chochin_varal':
+        return {
+          x: obj.x,
+          y: obj.y - 18,
+          width: sz,
+          height: sz + 18,
+          sortY,
+          hitbox: { offsetX: 0, offsetY: 0, width: 0, height: 0 },
+          occludable: true,
+          shadowRadiusX: 12,
+        };
+
+      case 'cone_skate':
+      case 'arbusto_deserto':
+        return {
+          x: obj.x,
+          y: obj.y,
+          width: sz,
+          height: sz,
+          sortY,
+          hitbox: { offsetX: 0, offsetY: 0, width: 0, height: 0 },
+          occludable: false,
+          shadowRadiusX: 11,
+        };
+
+      case 'mesa_pingpong':
+      case 'parede_escalada':
+      case 'rampa_skate':
+      case 'poco':
+      case 'barco':
+      case 'ruina_deserto':
+        return {
+          x: obj.x,
+          y: obj.y - 8,
+          width: sz,
+          height: sz + 8,
+          sortY,
+          hitbox: {
+            offsetX: 10,
+            offsetY: sz - 6,
+            width: sz - 20,
+            height: 10,
+          },
+          occludable: false,
+          shadowRadiusX: 20,
+        };
+
+      default:
+        return {
+          x: obj.x,
+          y: obj.y - 6,
+          width: sz,
+          height: sz + 6,
+          sortY,
+          hitbox: {
+            offsetX: sz * 0.5 - 9,
+            offsetY: sz - 8,
+            width: 18,
+            height: 9,
+          },
+          occludable: false,
+          shadowRadiusX: 14,
+        };
+    }
+  }
+
+  private construirIndiceColisaoCenario(): void {
+    this.sceneryHitboxGrid.clear();
+    for (const obj of this.cenarioObjetos) {
+      if (obj.isDecal) continue;
+      const meta = this.getSceneryMetadata(obj);
+      if (meta.hitbox.width <= 0 || meta.hitbox.height <= 0) continue;
+
+      const box = {
+        x: meta.x + meta.hitbox.offsetX,
+        y: meta.y + meta.hitbox.offsetY,
+        width: meta.hitbox.width,
+        height: meta.hitbox.height,
+      };
+
+      const startCellX = Math.floor(box.x / this.hitboxCellSize);
+      const endCellX = Math.floor((box.x + box.width) / this.hitboxCellSize);
+      const startCellY = Math.floor(box.y / this.hitboxCellSize);
+      const endCellY = Math.floor((box.y + box.height) / this.hitboxCellSize);
+
+      for (let cy = startCellY; cy <= endCellY; cy++) {
+        for (let cx = startCellX; cx <= endCellX; cx++) {
+          const key = `${cx},${cy}`;
+          let bucket = this.sceneryHitboxGrid.get(key);
+          if (!bucket) {
+            bucket = [];
+            this.sceneryHitboxGrid.set(key, bucket);
+          }
+          bucket.push(box);
+        }
+      }
+    }
+
+    // Registra as bases sólidas dos monumentos dos biomas e das tendas/líderes/placar do Hub
+    const landmarkBoxes = [
+      ...this.hubLandmarks.getCollisionHitboxes(),
+      ...this.bambooLandmarks.getCollisionHitboxes(),
+      ...this.tanookiLandmarks.getCollisionHitboxes(),
+      ...this.snowLandmarks.getCollisionHitboxes(),
+      ...this.lavaLandmarks.getCollisionHitboxes(),
+      ...this.lotusLandmarks.getCollisionHitboxes(),
+      ...this.archerBeachLandmarks.getCollisionHitboxes(),
+      ...this.beachLandmarks.getCollisionHitboxes(),
+      ...this.teamCamps.getCollisionHitboxes(),
+      ...this.villagerManager.getCollisionHitboxes(),
+      ...this.interactionManager.getSignpostCollisionHitboxes(),
+    ];
+    for (const box of landmarkBoxes) {
+      const startCellX = Math.floor(box.x / this.hitboxCellSize);
+      const endCellX = Math.floor((box.x + box.width) / this.hitboxCellSize);
+      const startCellY = Math.floor(box.y / this.hitboxCellSize);
+      const endCellY = Math.floor((box.y + box.height) / this.hitboxCellSize);
+
+      for (let cy = startCellY; cy <= endCellY; cy++) {
+        for (let cx = startCellX; cx <= endCellX; cx++) {
+          const key = `${cx},${cy}`;
+          let bucket = this.sceneryHitboxGrid.get(key);
+          if (!bucket) {
+            bucket = [];
+            this.sceneryHitboxGrid.set(key, bucket);
+          }
+          bucket.push(box);
+        }
+      }
+    }
+  }
+
+  public toYSortableSceneryEntity(obj: SceneryEntity, camera: Camera): YSortableEntity {
+    const meta = this.getSceneryMetadata(obj);
+    return {
+      id: obj.id,
+      x: meta.x,
+      y: meta.y,
+      width: meta.width,
+      height: meta.height,
+      sortY: meta.sortY,
+      hitbox: meta.hitbox,
+      occludable: meta.occludable,
+      shadowRadiusX: meta.shadowRadiusX,
+      render: (ctx: CanvasRenderingContext2D) => {
+        this.renderSceneryEntity(ctx, obj, camera);
+      },
+    };
   }
 
   public verificarPassabilidade(x: number, y: number, largura: number, altura: number): boolean {
@@ -1555,23 +2330,41 @@ export class MapManager {
 
     for (let r = rowInicio; r <= rowFim; r++) {
       for (let c = colInicio; c <= colFim; c++) {
-        if (!this.mapaMatriz[r]) return false;
-        const tile = this.mapaMatriz[r][c];
-        // Tile 2 is Water, Tile 3 is Mountain - both are impassable
-        if (tile === 2 || tile === 3) {
+        if (!this.isWalkable(c, r)) {
           return false;
         }
       }
     }
+
+    // Validação de colisão apenas na hitbox de base das árvores, pilares e edifícios
+    const startCellX = Math.floor(x / this.hitboxCellSize);
+    const endCellX = Math.floor((x + largura) / this.hitboxCellSize);
+    const startCellY = Math.floor(y / this.hitboxCellSize);
+    const endCellY = Math.floor((y + altura) / this.hitboxCellSize);
+
+    for (let cy = startCellY; cy <= endCellY; cy++) {
+      for (let cx = startCellX; cx <= endCellX; cx++) {
+        const bucket = this.sceneryHitboxGrid.get(`${cx},${cy}`);
+        if (!bucket) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const b = bucket[i];
+          if (
+            x < b.x + b.width &&
+            x + largura > b.x &&
+            y < b.y + b.height &&
+            y + altura > b.y
+          ) {
+            return false;
+          }
+        }
+      }
+    }
+
     return true;
   }
 
   // 1. Distant Horizon & Ocean Surrounding the Island (Layered Parallax Panorama)
-  public renderOceanAndHorizon(ctx: CanvasRenderingContext2D, camera: Camera): void {
-    const transformA = ctx.getTransform ? ctx.getTransform().a : 1;
-    const transformD = ctx.getTransform ? ctx.getTransform().d : 1;
-    const w = transformA > 0 ? ctx.canvas.width / transformA : 800;
-    const h = transformD > 0 ? ctx.canvas.height / transformD : 450;
+  public renderOceanAndHorizon(ctx: CanvasRenderingContext2D, camera: Camera, w: number = 800, h: number = 450): void {
     const mapPixelW = this.COLS * this.TILE_SIZE;
     const mapPixelH = this.ROWS * this.TILE_SIZE;
 
@@ -1582,14 +2375,19 @@ export class MapManager {
     ctx.save();
     const time = Date.now() / 1000;
 
-    // Deep animated ocean background with tropical lagoon gradients
-    const oceanGrad = ctx.createLinearGradient(0, 0, 0, h);
-    oceanGrad.addColorStop(0, '#034a7d'); // Deep oceanic sapphire
-    oceanGrad.addColorStop(0.4, '#0267a3');
-    oceanGrad.addColorStop(0.7, '#0889bf'); // Bright cerulean
-    oceanGrad.addColorStop(1, '#0e7490'); // Coastal teal
-    ctx.fillStyle = oceanGrad;
-    ctx.fillRect(0, 0, w, h);
+    // Deep ocean background cached in OffscreenCanvas (zero per-frame linearGradient allocation)
+    if (!this.oceanBgCache || this.oceanBgCache.w !== w || this.oceanBgCache.h !== h) {
+      const { canvas: bgCanvas, ctx: bgCtx } = this.createScratchCanvas(w, h);
+      const oceanGrad = bgCtx.createLinearGradient(0, 0, 0, h);
+      oceanGrad.addColorStop(0, '#034a7d');
+      oceanGrad.addColorStop(0.4, '#0267a3');
+      oceanGrad.addColorStop(0.7, '#0889bf');
+      oceanGrad.addColorStop(1, '#0e7490');
+      bgCtx.fillStyle = oceanGrad;
+      bgCtx.fillRect(0, 0, w, h);
+      this.oceanBgCache = { canvas: bgCanvas, w, h };
+    }
+    ctx.drawImage(this.oceanBgCache.canvas as CanvasImageSource, 0, 0);
 
     // Subtle horizontal ocean swell lines
     ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
@@ -1846,196 +2644,275 @@ export class MapManager {
     ctx.restore();
   }
 
-  // 2. Ground & Water Terrain with Organic Shoreline & Path Blending
-  public renderGround(ctx: CanvasRenderingContext2D, camera: Camera): void {
-    if (!this.texturas.gramaClara) {
-      this.gerarMundo();
-    }
-
+  private buildTerrainChunk(chunkC: number, chunkR: number): {
+    canvas: OffscreenCanvas | HTMLCanvasElement;
+    hasAnimatedTiles: boolean;
+    lastFrame: number;
+  } {
     const sz = this.TILE_SIZE;
-    ctx.imageSmoothingEnabled = false;
+    const tiles = this.terrainChunkTiles;
+    const startCol = chunkC * tiles;
+    const startRow = chunkR * tiles;
+    const endCol = Math.min(this.COLS, startCol + tiles);
+    const endRow = Math.min(this.ROWS, startRow + tiles);
+    const chunkW = (endCol - startCol) * sz;
+    const chunkH = (endRow - startRow) * sz;
 
-    const transformA = ctx.getTransform ? ctx.getTransform().a : 1;
-    const transformD = ctx.getTransform ? ctx.getTransform().d : 1;
-    const viewW = transformA > 0 ? ctx.canvas.width / transformA : 800;
-    const viewH = transformD > 0 ? ctx.canvas.height / transformD : 450;
+    const { canvas, ctx } = this.createScratchCanvas(chunkW, chunkH);
+    const chunkCtx = ctx as CanvasRenderingContext2D;
+    let hasAnimatedTiles = false;
 
-    const colInicio = Math.max(0, Math.floor(camera.x / sz));
-    const colFim = Math.min(this.COLS, Math.ceil((camera.x + viewW) / sz));
-    const rowInicio = Math.max(0, Math.floor(camera.y / sz));
-    const rowFim = Math.min(this.ROWS, Math.ceil((camera.y + viewH) / sz));
+    for (let r = startRow; r < endRow; r++) {
+      for (let c = startCol; c < endCol; c++) {
+        const posX = (c - startCol) * sz;
+        const posY = (r - startRow) * sz;
+        const tile = this.mapaMatriz[r][c] as TileType;
+        const biome = this.getLegacyBiomeAt(c, r);
 
-    // Pass 1: Render Base Tiles
-    for (let r = rowInicio; r < rowFim; r++) {
-      for (let c = colInicio; c < colFim; c++) {
-        const posX = c * sz - camera.x;
-        const posY = r * sz - camera.y;
-        const tile = this.mapaMatriz[r][c];
-        const biome = this.getBiomeAt(r, c);
-
-        // Mountains (Tile 3)
-        if (tile === 3) {
-          this.desenharBlocoMontanha(ctx, posX, posY, sz, biome, r, c);
+        if (tile === TileType.DEEP_WATER || tile === TileType.SHALLOW_WATER || tile === TileType.LAVA) {
+          hasAnimatedTiles = true;
           continue;
         }
 
-        // Bridges, paths, water, ground
-        if (tile === 1) {
-          if (this.texturas.ponte) ctx.drawImage(this.texturas.ponte, posX, posY, sz, sz);
-        } else if (tile === 4) {
-          this.desenharSuperficieCaminho(ctx, r, c, posX, posY, sz, biome);
-        } else if (tile === 2) {
-          const hasCliffAbove = r > 0 && this.mapaMatriz[r - 1][c] === 3;
-          if (hasCliffAbove && biome !== 'LAVA') {
-            this.desenharCachoeira(ctx, posX, posY, sz);
-          } else {
-            if (biome === 'LAVA') {
-              if (this.texturas.lava) ctx.drawImage(this.texturas.lava, posX, posY, sz, sz);
-            } else {
-              if (this.texturas.agua) ctx.drawImage(this.texturas.agua, posX, posY, sz, sz);
-            }
-          }
-        } else {
-          // Ground tile 0
-          if (biome === 'NEVE' && this.texturas.neve) {
-            ctx.drawImage(this.texturas.neve, posX, posY, sz, sz);
-          } else if (biome === 'DESERTO' && this.texturas.areia) {
-            ctx.drawImage(this.texturas.areia, posX, posY, sz, sz);
-          } else if (biome === 'LAVA' && this.texturas.lava) {
-            ctx.drawImage(this.texturas.lava, posX, posY, sz, sz);
-          } else if (biome === 'PALACIO_AGUA' && this.texturas.palacioAgua) {
-            ctx.drawImage(this.texturas.palacioAgua, posX, posY, sz, sz);
-          } else if (biome === 'CIDADE_SKATE' && this.texturas.cidadeSkate) {
-            ctx.drawImage(this.texturas.cidadeSkate, posX, posY, sz, sz);
-          } else if (biome === 'BAMBU' && this.texturas.gramaEscura) {
-            ctx.drawImage(this.texturas.gramaEscura, posX, posY, sz, sz);
-          } else if (biome === 'LAGO_LOTUS' && this.texturas.lagoLotus) {
-            ctx.drawImage(this.texturas.lagoLotus, posX, posY, sz, sz);
-          } else {
-            if (this.texturas.gramaClara) {
-              ctx.drawImage(this.texturas.gramaClara, posX, posY, sz, sz);
-            }
-          }
-
-          // Deterministic subtle macro-variation to break repetitive grid patterns
-          const tileHash = this.getHash(r, c);
-          if (tileHash > 0.74) {
-            ctx.fillStyle = biome === 'NEVE'
-              ? 'rgba(255, 255, 255, 0.12)'
-              : biome === 'DESERTO'
-              ? 'rgba(254, 243, 199, 0.08)'
-              : biome === 'LAVA'
-              ? 'rgba(127, 29, 29, 0.08)'
-              : biome === 'LAGO_LOTUS'
-              ? 'rgba(45, 212, 191, 0.07)'
-              : biome === 'PALACIO_AGUA'
-              ? 'rgba(103, 232, 249, 0.08)'
-              : 'rgba(254, 240, 138, 0.05)';
-            ctx.fillRect(posX, posY, sz, sz);
-          } else if (tileHash < 0.26) {
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.04)';
-            ctx.fillRect(posX, posY, sz, sz);
-          }
-
-          // Pass 1.2: Biome-specific Ground Micro-details & Environmental Accents
-          this.desenharDetalhesChaoBioma(ctx, r, c, posX, posY, sz, biome);
+        if (tile === TileType.MOUNTAIN_WALL) {
+          this.desenharBlocoMontanha(chunkCtx, posX, posY, sz, biome, r, c);
+          continue;
         }
 
-        // Pass 1.5: Mountain Cliff 120° Directional Drop Shadow & Base Grounding onto ground tile below/right
-        const hasCliffTop = r > 0 && this.mapaMatriz[r - 1][c] === 3 && tile !== 3;
-        const hasCliffLeft = c > 0 && this.mapaMatriz[r][c - 1] === 3 && tile !== 3;
-        const hasCliffTopLeft = r > 0 && c > 0 && this.mapaMatriz[r - 1][c - 1] === 3 && tile !== 3 && !hasCliffTop && !hasCliffLeft;
+        this.tileRenderer.drawTile(chunkCtx, tile, c, r, posX, posY, 0);
+
+        // Pass 1.5: Sombras direcionais de penhasco pré-assadas no chunk estático
+        const hasCliffTop = r > 0 && this.mapaMatriz[r - 1][c] === TileType.MOUNTAIN_WALL;
+        const hasCliffLeft = c > 0 && this.mapaMatriz[r][c - 1] === TileType.MOUNTAIN_WALL;
+        const hasCliffTopLeft =
+          r > 0 &&
+          c > 0 &&
+          this.mapaMatriz[r - 1][c - 1] === TileType.MOUNTAIN_WALL &&
+          !hasCliffTop &&
+          !hasCliffLeft;
 
         if (hasCliffTop || hasCliffLeft || hasCliffTopLeft) {
-          ctx.save();
-
+          chunkCtx.save();
           if (hasCliffTop) {
-            // Stage 1: Tight base contact occlusion at cliff foot
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.52)';
-            ctx.fillRect(posX, posY, sz, 3.5);
-
-            // Stage 2: 120° directional cast shadow (offsetting southeast in cold slate tone)
-            const cliffShadow = ctx.createLinearGradient(posX, posY, posX + 8, posY + 18);
+            chunkCtx.fillStyle = 'rgba(15, 23, 42, 0.52)';
+            chunkCtx.fillRect(posX, posY, sz, 3.5);
+            const cliffShadow = chunkCtx.createLinearGradient(posX, posY, posX + 8, posY + 18);
             cliffShadow.addColorStop(0, 'rgba(30, 41, 59, 0.38)');
             cliffShadow.addColorStop(0.55, 'rgba(30, 41, 59, 0.16)');
             cliffShadow.addColorStop(1, 'rgba(30, 41, 59, 0)');
-            ctx.fillStyle = cliffShadow;
-            ctx.beginPath();
-            ctx.moveTo(posX, posY);
-            ctx.lineTo(posX + sz, posY);
-            ctx.lineTo(posX + sz + 8, posY + 18);
-            ctx.lineTo(posX + 8, posY + 18);
-            ctx.closePath();
-            ctx.fill();
+            chunkCtx.fillStyle = cliffShadow;
+            chunkCtx.beginPath();
+            chunkCtx.moveTo(posX, posY);
+            chunkCtx.lineTo(posX + sz, posY);
+            chunkCtx.lineTo(posX + sz + 8, posY + 18);
+            chunkCtx.lineTo(posX + 8, posY + 18);
+            chunkCtx.closePath();
+            chunkCtx.fill();
           }
-
           if (hasCliffLeft) {
-            // Tight vertical seam occlusion
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
-            ctx.fillRect(posX, posY, 3, sz);
-
-            // Eastward shadow cast from morning sun at 120°
-            const eastShadow = ctx.createLinearGradient(posX, posY, posX + 14, posY + 6);
+            chunkCtx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+            chunkCtx.fillRect(posX, posY, 3, sz);
+            const eastShadow = chunkCtx.createLinearGradient(posX, posY, posX + 14, posY + 6);
             eastShadow.addColorStop(0, 'rgba(30, 41, 59, 0.32)');
             eastShadow.addColorStop(0.7, 'rgba(30, 41, 59, 0.12)');
             eastShadow.addColorStop(1, 'rgba(30, 41, 59, 0)');
-            ctx.fillStyle = eastShadow;
-            ctx.fillRect(posX, posY, 14, sz);
+            chunkCtx.fillStyle = eastShadow;
+            chunkCtx.fillRect(posX, posY, 14, sz);
           }
-
           if (hasCliffTopLeft) {
-            ctx.fillStyle = 'rgba(30, 41, 59, 0.2)';
-            ctx.beginPath();
-            ctx.ellipse(posX + 4, posY + 4, 8, 8, 0, 0, Math.PI * 2);
-            ctx.fill();
+            chunkCtx.fillStyle = 'rgba(30, 41, 59, 0.2)';
+            chunkCtx.beginPath();
+            chunkCtx.ellipse(posX + 4, posY + 4, 8, 8, 0, 0, Math.PI * 2);
+            chunkCtx.fill();
           }
-
-          // Base grounding skirts at the cliff foot seam to fuse the mountain with the earth
           if (biome === 'NEVE') {
-            ctx.fillStyle = '#f8fafc';
-            ctx.beginPath();
-            ctx.moveTo(posX + 4, posY); ctx.lineTo(posX + 12, posY + 3.5); ctx.lineTo(posX + 20, posY);
-            ctx.moveTo(posX + 28, posY); ctx.lineTo(posX + 36, posY + 4); ctx.lineTo(posX + 44, posY);
-            ctx.fill();
+            chunkCtx.fillStyle = '#f8fafc';
+            chunkCtx.beginPath();
+            chunkCtx.moveTo(posX + 4, posY); chunkCtx.lineTo(posX + 12, posY + 3.5); chunkCtx.lineTo(posX + 20, posY);
+            chunkCtx.moveTo(posX + 28, posY); chunkCtx.lineTo(posX + 36, posY + 4); chunkCtx.lineTo(posX + 44, posY);
+            chunkCtx.fill();
           } else if (biome === 'DESERTO') {
-            ctx.fillStyle = 'rgba(245, 158, 11, 0.6)';
-            ctx.fillRect(posX + 6, posY, 12, 2.5);
-            ctx.fillRect(posX + 26, posY, 14, 2);
+            chunkCtx.fillStyle = 'rgba(245, 158, 11, 0.6)';
+            chunkCtx.fillRect(posX + 6, posY, 12, 2.5);
+            chunkCtx.fillRect(posX + 26, posY, 14, 2);
           } else if (biome === 'LAVA') {
-            ctx.fillStyle = '#1c1917';
-            ctx.fillRect(posX + 8, posY, 10, 2);
-            ctx.fillRect(posX + 28, posY, 12, 2);
+            chunkCtx.fillStyle = '#1c1917';
+            chunkCtx.fillRect(posX + 8, posY, 10, 2);
+            chunkCtx.fillRect(posX + 28, posY, 12, 2);
           } else {
-            ctx.fillStyle = '#15803d';
+            chunkCtx.fillStyle = '#15803d';
             for (let b = 6; b < sz - 6; b += 12) {
-              ctx.fillRect(posX + b, posY, 2.5, 3.5);
-              ctx.fillRect(posX + b + 2.5, posY, 2, 4.5);
-              ctx.fillRect(posX + b + 5, posY, 1.5, 2);
+              chunkCtx.fillRect(posX + b, posY, 2.5, 3.5);
+              chunkCtx.fillRect(posX + b + 2.5, posY, 2, 4.5);
+              chunkCtx.fillRect(posX + b + 5, posY, 1.5, 2);
             }
           }
-          ctx.restore();
-        }
-
-        // Pass 2: Organic Shorelines & Water Embankments
-        if (tile === 2 && biome !== 'LAVA') {
-          this.desenharBordasAguaOrganicas(ctx, r, c, posX, posY, sz);
-        }
-
-        // Pass 3: Organic Path Edges with grass tufts and shoulder pebbles
-        if (tile === 4) {
-          this.desenharBordasCaminho(ctx, r, c, posX, posY, sz);
-        }
-
-        // Pass 4: Biome-to-Biome Transition Blending (where different ground surfaces meet)
-        if (tile === 0) {
-          this.desenharTransicoesBioma(ctx, r, c, posX, posY, sz, biome);
-        }
-
-        // Pass 5: Hand-crafted Island Coastlines & World Boundaries (eliminating raw sliced tile boxes at the world rim)
-        if (r === 0 || r === this.ROWS - 1 || c === 0 || c === this.COLS - 1) {
-          this.desenharCostasELimitesDaIlha(ctx, r, c, posX, posY, sz, biome, tile);
+          chunkCtx.restore();
         }
       }
+    }
+
+    // Evicção LRU leve para manter memória enxuta (máx 36 chunks em cache)
+    if (this.terrainChunkCache.size >= 36) {
+      let oldestKey: string | null = null;
+      let oldestFrame = Infinity;
+      for (const [k, v] of this.terrainChunkCache) {
+        if (v.lastFrame < oldestFrame) {
+          oldestFrame = v.lastFrame;
+          oldestKey = k;
+        }
+      }
+      if (oldestKey) this.terrainChunkCache.delete(oldestKey);
+    }
+
+    const entry = { canvas, hasAnimatedTiles, lastFrame: this.terrainFrameCounter };
+    this.terrainChunkCache.set(`${chunkC},${chunkR}`, entry);
+    return entry;
+  }
+
+  // 2. Ground & Water Terrain via Chunk Cache + Animated Water/Lava Tiles
+  public renderGround(
+    ctx: CanvasRenderingContext2D,
+    camera: Camera,
+    timeMs: number = performance.now(),
+    visibleBounds?: VisibleTileBounds,
+    viewW: number = 800,
+    viewH: number = 450
+  ): void {
+    if (!this.mapaMatriz.length) {
+      this.gerarMundo();
+    }
+
+    this.terrainFrameCounter++;
+    const sz = this.TILE_SIZE;
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+
+    const camX = Math.round(camera.x);
+    const camY = Math.round(camera.y);
+
+    const colInicio = visibleBounds ? visibleBounds.startCol : Math.max(0, Math.floor(camX / sz) - 2);
+    const colFim = visibleBounds ? visibleBounds.endCol : Math.min(this.COLS, Math.ceil((camX + viewW) / sz) + 2);
+    const rowInicio = visibleBounds ? visibleBounds.startRow : Math.max(0, Math.floor(camY / sz) - 2);
+    const rowFim = visibleBounds ? visibleBounds.endRow : Math.min(this.ROWS, Math.ceil((camY + viewH) / sz) + 2);
+
+    const tilesPerChunk = this.terrainChunkTiles;
+    const chunkColStart = Math.max(0, Math.floor(colInicio / tilesPerChunk));
+    const chunkColEnd = Math.min(Math.ceil(this.COLS / tilesPerChunk) - 1, Math.floor(Math.max(0, colFim - 1) / tilesPerChunk));
+    const chunkRowStart = Math.max(0, Math.floor(rowInicio / tilesPerChunk));
+    const chunkRowEnd = Math.min(Math.ceil(this.ROWS / tilesPerChunk) - 1, Math.floor(Math.max(0, rowFim - 1) / tilesPerChunk));
+
+    let anyAnimatedChunkVisible = false;
+
+    for (let cr = chunkRowStart; cr <= chunkRowEnd; cr++) {
+      for (let cc = chunkColStart; cc <= chunkColEnd; cc++) {
+        const key = `${cc},${cr}`;
+        let chunk = this.terrainChunkCache.get(key);
+        if (!chunk) {
+          chunk = this.buildTerrainChunk(cc, cr);
+        } else {
+          chunk.lastFrame = this.terrainFrameCounter;
+        }
+        if (chunk.hasAnimatedTiles) anyAnimatedChunkVisible = true;
+        const worldX = cc * tilesPerChunk * sz - camX;
+        const worldY = cr * tilesPerChunk * sz - camY;
+        ctx.drawImage(chunk.canvas as CanvasImageSource, worldX, worldY);
+      }
+    }
+
+    // Pass 2: Desenha apenas tiles animados (água/lava/cachoeira) nos chunks visíveis que contêm água/lava
+    if (anyAnimatedChunkVisible) {
+      for (let r = rowInicio; r < rowFim; r++) {
+        const row = this.mapaMatriz[r];
+        if (!row) continue;
+        for (let c = colInicio; c < colFim; c++) {
+          const tile = row[c] as TileType;
+          if (tile !== TileType.DEEP_WATER && tile !== TileType.SHALLOW_WATER && tile !== TileType.LAVA) {
+            continue;
+          }
+          const posX = c * sz - camX;
+          const posY = r * sz - camY;
+          const biome = this.getLegacyBiomeAt(c, r);
+
+          if (tile === TileType.DEEP_WATER && r > 0 && this.mapaMatriz[r - 1][c] === TileType.MOUNTAIN_WALL && biome !== 'LAVA') {
+            this.desenharCachoeira(ctx, posX, posY, sz);
+          } else {
+            const effectiveTile: TileType =
+              tile === TileType.DEEP_WATER && biome === 'LAVA' ? TileType.LAVA : tile;
+            this.tileRenderer.drawTile(ctx, effectiveTile, c, r, posX, posY, timeMs);
+          }
+        }
+      }
+    }
+
+    ctx.restore();
+  }
+
+  // Trilha de terra batida compactada (flancos das avenidas e caminhos rústicos)
+  private desenharSuperficieTrilhaTerra(ctx: CanvasRenderingContext2D, r: number, c: number, x: number, y: number, sz: number, biome: string): void {
+    ctx.save();
+    // Cor base terrosa harmonizada com o bioma
+    ctx.fillStyle = biome === 'NEVE' ? '#94a3b8' : (biome === 'LAVA' ? '#451a03' : '#b45309');
+    ctx.fillRect(x, y, sz, sz);
+
+    // Corpo de terra com nuances orgânicas
+    ctx.fillStyle = biome === 'NEVE' ? '#cbd5e1' : (biome === 'LAVA' ? '#78350f' : '#d97706');
+    for (let py = 0; py < sz; py += 6) {
+      ctx.fillRect(x, y + py, sz, 4.5);
+    }
+
+    // Micropigmentos e seixos de cascalho batido
+    const prng = (seed: number) => {
+      const v = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+      return v - Math.floor(v);
+    };
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+    for (let i = 0; i < 6; i++) {
+      const px = Math.floor(prng(r * 31.1 + c * 17.3 + i * 5.2) * (sz - 6)) + 3;
+      const py = Math.floor(prng(c * 23.7 + r * 19.1 + i * 7.4) * (sz - 6)) + 3;
+      ctx.fillRect(x + px, y + py, 2.5, 1.8);
+    }
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    for (let i = 0; i < 4; i++) {
+      const px = Math.floor(prng(r * 41.3 + c * 13.9 + i * 9.1) * (sz - 6)) + 3;
+      const py = Math.floor(prng(c * 19.9 + r * 29.3 + i * 11.2) * (sz - 6)) + 3;
+      ctx.fillRect(x + px, y + py, 2, 1.2);
+    }
+    ctx.restore();
+  }
+
+  // Água rasa costeira turquesa com recifes e caústicas solares suaves
+  private desenharAguaRasa(ctx: CanvasRenderingContext2D, r: number, c: number, x: number, y: number, sz: number): void {
+    ctx.save();
+    const time = Date.now() / 950;
+    const wave = Math.sin(time * 2.0 + r * 0.45 + c * 0.35) * 1.5;
+
+    // Fundo turquesa de maré baixa
+    ctx.fillStyle = '#06b6d4';
+    ctx.fillRect(x, y, sz, sz);
+
+    // Prateleira rasa com reflexo ciano solar
+    ctx.fillStyle = '#22d3ee';
+    for (let py = 0; py < sz; py += 8) {
+      ctx.fillRect(x, y + py, sz, 4.8);
+    }
+
+    // Ondulação suave de espuma translúcida
+    ctx.fillStyle = 'rgba(207, 250, 254, 0.45)';
+    ctx.beginPath();
+    ctx.arc(x + sz * 0.5 + wave, y + sz * 0.5, sz * 0.32, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  // Areia dourada da praia costeira com micro-conchas e brilho suave
+  private desenharAreiaPraia(ctx: CanvasRenderingContext2D, r: number, c: number, x: number, y: number, sz: number): void {
+    if (this.texturas.areia) {
+      ctx.drawImage(this.texturas.areia, x, y, sz, sz);
+    } else {
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(x, y, sz, sz);
     }
   }
 
@@ -2044,7 +2921,7 @@ export class MapManager {
     const isPathOrBridge = (row: number, col: number) => {
       if (row < 0 || row >= this.ROWS || col < 0 || col >= this.COLS) return false;
       const t = this.mapaMatriz[row][col];
-      return t === 4 || t === 1;
+      return t === TileType.STONE_PATH || t === TileType.DIRT_PATH || t === TileType.WOOD_BRIDGE;
     };
 
     const topConn = isPathOrBridge(r - 1, c);
@@ -2076,7 +2953,8 @@ export class MapManager {
       // Perimeter framing fascia boards & mooring bollards when bordering water
       const isWater = (row: number, col: number) => {
         if (row < 0 || row >= this.ROWS || col < 0 || col >= this.COLS) return false;
-        return this.mapaMatriz[row][col] === 2;
+        const t = this.mapaMatriz[row][col];
+        return t === TileType.DEEP_WATER || t === TileType.SHALLOW_WATER;
       };
 
       const topWater = isWater(r - 1, c);
@@ -2367,12 +3245,13 @@ export class MapManager {
     const wave = Math.sin(time * 2.2 + r * 0.45 + c * 0.55) * 2.4;
     const wave2 = Math.cos(time * 1.8 + r * 0.35 + c * 0.4) * 1.8;
 
-    const topIsLand = r > 0 && this.mapaMatriz[r - 1][c] !== 2;
-    const bottomIsLand = r < this.ROWS - 1 && this.mapaMatriz[r + 1][c] !== 2;
-    const leftIsLand = c > 0 && this.mapaMatriz[r][c - 1] !== 2;
-    const rightIsLand = c < this.COLS - 1 && this.mapaMatriz[r][c + 1] !== 2;
-
-    const biome = this.getBiomeAt(r, c);
+    const isLandTile = (t: number) => t !== TileType.DEEP_WATER && t !== TileType.SHALLOW_WATER;
+    const topIsLand = r > 0 && isLandTile(this.mapaMatriz[r - 1][c]);
+    const bottomIsLand = r < this.ROWS - 1 && isLandTile(this.mapaMatriz[r + 1][c]);
+    const leftIsLand = c > 0 && isLandTile(this.mapaMatriz[r][c - 1]);
+    const rightIsLand = c < this.COLS - 1 && isLandTile(this.mapaMatriz[r][c + 1]);
+ 
+    const biome = this.getLegacyBiomeAt(c, r);
 
     ctx.save();
 
@@ -2574,7 +3453,7 @@ export class MapManager {
 
   // Organic path pebble, stepping stone, and biome-specific fringe borders
   private desenharBordasCaminho(ctx: CanvasRenderingContext2D, r: number, c: number, x: number, y: number, sz: number): void {
-    const biome = this.getBiomeAt(r, c);
+    const biome = this.getLegacyBiomeAt(c, r);
     // Lago Lotus deck handles its own cedar fascia framing & bollards
     if (biome === 'LAGO_LOTUS') return;
 
@@ -2583,7 +3462,7 @@ export class MapManager {
     const isPathOrBridge = (row: number, col: number) => {
       if (row < 0 || row >= this.ROWS || col < 0 || col >= this.COLS) return false;
       const t = this.mapaMatriz[row][col];
-      return t === 4 || t === 1;
+      return t === TileType.STONE_PATH || t === TileType.DIRT_PATH || t === TileType.WOOD_BRIDGE;
     };
 
     const topIsGround = r > 0 && !isPathOrBridge(r - 1, c);
@@ -3053,8 +3932,18 @@ export class MapManager {
   private desenharTransicoesBioma(ctx: CanvasRenderingContext2D, r: number, c: number, x: number, y: number, sz: number, thisBiome: string): void {
     const checkNeighborBiome = (nr: number, nc: number) => {
       if (nr < 0 || nr >= this.ROWS || nc < 0 || nc >= this.COLS) return null;
-      if (this.mapaMatriz[nr][nc] !== 0) return null; // Only blend ground with ground
-      const nb = this.getBiomeAt(nr, nc);
+      const nt = this.mapaMatriz[nr][nc];
+      const isGroundTile =
+        nt === TileType.GRASS ||
+        nt === TileType.BEACH_SAND ||
+        nt === TileType.FROST_GRASS ||
+        nt === TileType.SNOW ||
+        nt === TileType.DIRT_DARK ||
+        nt === TileType.VOLCANIC_ROCK ||
+        nt === TileType.BAMBOO_FLOOR ||
+        nt === TileType.COBBLESTONE;
+      if (!isGroundTile) return null; // Only blend walkable ground with ground
+      const nb = this.getLegacyBiomeAt(nc, nr);
       return nb !== thisBiome ? nb : null;
     };
 
@@ -4157,22 +5046,17 @@ export class MapManager {
 
 
   // 3. Ground Decals: Swimming Koi Fish, Water Lilies, Tatami, Footprints
-  public renderDecals(ctx: CanvasRenderingContext2D, camera: Camera): void {
-    const transformA = ctx.getTransform ? ctx.getTransform().a : 1;
-    const transformD = ctx.getTransform ? ctx.getTransform().d : 1;
-    const w = transformA > 0 ? ctx.canvas.width / transformA : 800;
-    const h = transformD > 0 ? ctx.canvas.height / transformD : 450;
+  public renderDecals(ctx: CanvasRenderingContext2D, camera: Camera, w: number = 800, h: number = 450): void {
     const time = Date.now() / 1000;
 
     // Render Swimming Koi Fish in rivers & Lotus Lake
-    this.koiFish.forEach((fish) => {
-      // Gentle target swim update
+    for (let i = 0; i < this.koiFish.length; i++) {
+      const fish = this.koiFish[i];
       const dx = fish.targetX - fish.x;
       const dy = fish.targetY - fish.y;
       const dist = Math.hypot(dx, dy);
 
       if (dist < 15) {
-        // Pick new nearby water target
         fish.targetX = fish.x + (Math.random() - 0.5) * 160;
         fish.targetY = fish.y + (Math.random() - 0.5) * 120;
       } else {
@@ -4187,26 +5071,56 @@ export class MapManager {
       if (fx > -30 && fx < w + 30 && fy > -30 && fy < h + 30) {
         this.desenharKoiFish(ctx, fx, fy, fish.angle, fish.colorType, time + fish.tailPhase);
       }
-    });
+    }
 
-    // Render ground decals from cenarioObjetos
-    for (const obj of this.cenarioObjetos) {
-      if (!obj.isDecal) continue;
+    // Spatial bucket query for ground decals
+    const bSize = this.spatialBucketSize;
+    const startBC = Math.floor((camera.x - 64) / bSize);
+    const endBC = Math.floor((camera.x + w + 64) / bSize);
+    const startBR = Math.floor((camera.y - 64) / bSize);
+    const endBR = Math.floor((camera.y + h + 64) / bSize);
 
-      const ox = obj.x - camera.x;
-      const oy = obj.y - camera.y;
-      if (ox < -64 || ox > w + 64 || oy < -64 || oy > h + 64) continue;
+    for (let br = startBR; br <= endBR; br++) {
+      for (let bc = startBC; bc <= endBC; bc++) {
+        const bucket = this.decalBuckets.get(`${bc},${br}`);
+        if (!bucket) continue;
 
-      if (obj.type === 'tatami_spectator') {
-        this.desenharTatamiSpectator(ctx, ox, oy, obj.sz);
-      } else if (obj.type === 'raias_nado') {
-        this.desenharRaiasNado(ctx, ox, oy, obj.sz);
-      } else if (obj.type === 'estrela_do_mar') {
-        this.desenharEstrelaDoMar(ctx, ox, oy, obj.sz);
-      } else if (obj.type === 'fossil') {
-        this.desenharFossil(ctx, ox, oy, obj.sz);
-      } else if (obj.type === 'lotus') {
-        this.desenharLotus(ctx, ox, oy, (obj.x + obj.y) % 10);
+        for (let i = 0; i < bucket.length; i++) {
+          const obj = bucket[i];
+          const ox = obj.x - camera.x;
+          const oy = obj.y - camera.y;
+          if (ox < -64 || ox > w + 64 || oy < -64 || oy > h + 64) continue;
+
+          const variant = obj.type === 'lotus' ? (obj.x + obj.y) % 10 : 0;
+          const cacheKey = `${obj.type}_${obj.sz}_${variant}`;
+          let cached = this.decalSpriteCache.get(cacheKey);
+
+          if (!cached) {
+            const anchorX = 16;
+            const anchorY = 16;
+            const { canvas, ctx: dCtx } = this.createScratchCanvas(80, 80);
+            const sCtx = dCtx as CanvasRenderingContext2D;
+            if (obj.type === 'tatami_spectator') {
+              this.desenharTatamiSpectator(sCtx, anchorX, anchorY, obj.sz);
+            } else if (obj.type === 'raias_nado') {
+              this.desenharRaiasNado(sCtx, anchorX, anchorY, obj.sz);
+            } else if (obj.type === 'estrela_do_mar') {
+              this.desenharEstrelaDoMar(sCtx, anchorX, anchorY, obj.sz);
+            } else if (obj.type === 'fossil') {
+              this.desenharFossil(sCtx, anchorX, anchorY, obj.sz);
+            } else if (obj.type === 'lotus') {
+              this.desenharLotus(sCtx, anchorX, anchorY, variant);
+            }
+            cached = { canvas, anchorX, anchorY };
+            this.decalSpriteCache.set(cacheKey, cached);
+          }
+
+          ctx.drawImage(
+            cached.canvas as CanvasImageSource,
+            Math.round(ox - cached.anchorX),
+            Math.round(oy - cached.anchorY)
+          );
+        }
       }
     }
   }
@@ -4269,30 +5183,33 @@ export class MapManager {
     ctx.restore();
   }
 
-  // 4. Retrieve visible vertical scenery entities for Y-Sorting
-  public getVisibleScenery(camera: Camera, width: number, height: number): SceneryEntity[] {
+  // 4. Retrieve visible vertical scenery entities for Y-Sorting (Spatial Bucket Culling)
+  public getVisibleScenery(camera: Camera, width: number, height: number, margin: number = 160): SceneryEntity[] {
     const list: SceneryEntity[] = [];
-    for (const obj of this.cenarioObjetos) {
-      if (obj.isDecal) continue; // Decals are drawn in the decals pass
+    const bSize = this.spatialBucketSize;
+    const startBC = Math.floor((camera.x - margin) / bSize);
+    const endBC = Math.floor((camera.x + width + margin) / bSize);
+    const startBR = Math.floor((camera.y - margin) / bSize);
+    const endBR = Math.floor((camera.y + height + margin) / bSize);
 
-      const ox = obj.x - camera.x;
-      const oy = obj.y - camera.y;
-
-      // Expand bounds for tall objects (like trees and torii gates)
-      if (ox > -120 && ox < width + 120 && oy > -140 && oy < height + 80) {
-        list.push(obj);
+    for (let br = startBR; br <= endBR; br++) {
+      for (let bc = startBC; bc <= endBC; bc++) {
+        const bucket = this.sceneryBuckets.get(`${bc},${br}`);
+        if (!bucket) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const obj = bucket[i];
+          const ox = obj.x - camera.x;
+          const oy = obj.y - camera.y;
+          if (ox > -margin && ox < width + margin && oy > -margin && oy < height + margin) {
+            list.push(obj);
+          }
+        }
       }
     }
     return list;
   }
 
-  // 5. Draw a Scenery Entity with Distinct Visual Personality & Deterministic Variants
-  public renderSceneryEntity(ctx: CanvasRenderingContext2D, obj: SceneryEntity, camera: Camera): void {
-    const ox = obj.x - camera.x;
-    const oy = obj.y - camera.y;
-    // Deterministic spatial seed to give each object instance distinct artistic personality & morphology
-    const seed = Math.abs(Math.floor((obj.x * 37 + obj.y * 19 + (obj.id ? obj.id.charCodeAt(0) * 11 : 0)) / 8));
-
+  private drawSceneryEntityRaw(ctx: CanvasRenderingContext2D, ox: number, oy: number, obj: SceneryEntity, seed: number): void {
     switch (obj.type) {
       case 'cerejeira':
         this.desenharCerejeira(ctx, ox, oy, obj.sz, seed);
@@ -4416,43 +5333,94 @@ export class MapManager {
         this.desenharRochaBasalto(ctx, ox, oy, obj.sz, seed);
         break;
     }
-
-    // Environmental biome hybridization: apply subtle transitional patinas to scenery near biome frontiers
-    this.renderTransitionalSceneryPatina(ctx, ox, oy, obj, seed);
   }
 
-  // 5b. Subtle Transitional Scenery Patina (seamlessly blending trees, rocks and structures near biome borders)
-  private renderTransitionalSceneryPatina(ctx: CanvasRenderingContext2D, ox: number, oy: number, obj: SceneryEntity, seed: number): void {
-    const tileR = Math.floor((obj.y + (obj.sz ? obj.sz * 0.7 : 24)) / 48);
-    const tileC = Math.floor((obj.x + (obj.sz ? obj.sz * 0.5 : 24)) / 48);
-    if (tileR < 0 || tileR >= this.ROWS || tileC < 0 || tileC >= this.COLS) return;
+  // 5. Draw a Scenery Entity with Sprite Cache (static & tree variants) + Dynamic Fallbacks
+  public renderSceneryEntity(ctx: CanvasRenderingContext2D, obj: SceneryEntity, camera: Camera): void {
+    const ox = obj.x - camera.x;
+    const oy = obj.y - camera.y;
+    const seed = Math.abs(Math.floor((obj.x * 37 + obj.y * 19 + (obj.id ? obj.id.charCodeAt(0) * 11 : 0)) / 8));
+    const patinaKey = this.sceneryPatinaCache.get(obj) || 'NONE';
 
-    const currentBiome = this.getBiomeAt(tileR, tileC);
-
-    // Check if within 2 tiles of another biome boundary
-    let neighborBiome: string | null = null;
-    let neighborDist = 999;
-
-    for (let dr = -2; dr <= 2; dr++) {
-      for (let dc = -2; dc <= 2; dc++) {
-        if (dr === 0 && dc === 0) continue;
-        const nr = tileR + dr;
-        const nc = tileC + dc;
-        if (nr < 0 || nr >= this.ROWS || nc < 0 || nc >= this.COLS) continue;
-        const nb = this.getBiomeAt(nr, nc);
-        if (nb !== currentBiome) {
-          const dist = Math.abs(dr) + Math.abs(dc);
-          if (dist < neighborDist) {
-            neighborDist = dist;
-            neighborBiome = nb;
-          }
-        }
-      }
+    if (
+      obj.type === 'lanterna_vila' ||
+      obj.type === 'fogueira' ||
+      obj.type === 'cristal_lava' ||
+      obj.type === 'shishi_odoshi' ||
+      obj.type === 'chochin_varal' ||
+      obj.type === 'poste_cidade' ||
+      obj.type === 'nobori_banner'
+    ) {
+      this.drawSceneryEntityRaw(ctx, ox, oy, obj, seed);
+      this.renderTransitionalSceneryPatina(ctx, ox, oy, obj, patinaKey);
+      return;
     }
 
-    if (!neighborBiome) return;
+    const variantKey = obj.type === 'cacto' ? seed % 21 : seed % 12;
+    const cacheKey = `${obj.type}_${variantKey}_${obj.sz}_${patinaKey}`;
+    let cached = this.scenerySpriteCache.get(cacheKey);
 
-    const intensity = neighborDist === 1 ? 1.0 : 0.55;
+    if (!cached) {
+      const anchorX = 56;
+      const anchorY = 92;
+      const { canvas, ctx: sCtx } = this.createScratchCanvas(160, 160);
+      this.isBakingScenerySprite = true;
+      try {
+        this.drawSceneryEntityRaw(sCtx as CanvasRenderingContext2D, anchorX, anchorY, obj, seed);
+        this.renderTransitionalSceneryPatina(sCtx as CanvasRenderingContext2D, anchorX, anchorY, obj, patinaKey);
+      } finally {
+        this.isBakingScenerySprite = false;
+      }
+      cached = { canvas, anchorX, anchorY };
+      this.scenerySpriteCache.set(cacheKey, cached);
+    }
+
+    const sz = obj.sz || 48;
+    const isSwayTree =
+      obj.type === 'cerejeira' ||
+      obj.type === 'pinheiro' ||
+      obj.type === 'pinheiro_neve' ||
+      obj.type === 'bambu' ||
+      obj.type === 'salgueiro';
+
+    if (isSwayTree) {
+      const time = Date.now() / (obj.type === 'bambu' ? 1300 : 1500);
+      const sway = Math.sin(time * 0.85 + ox * 0.03 + oy * 0.015 + seed * 1.3) * 0.022;
+      const pivotX = ox + sz / 2;
+      const pivotY = oy + sz - 4;
+      ctx.save();
+      ctx.translate(pivotX, pivotY);
+      ctx.rotate(sway);
+      ctx.drawImage(
+        cached.canvas as CanvasImageSource,
+        -(sz / 2 + cached.anchorX),
+        -(sz - 4 + cached.anchorY)
+      );
+      ctx.restore();
+    } else {
+      ctx.drawImage(
+        cached.canvas as CanvasImageSource,
+        Math.round(ox - cached.anchorX),
+        Math.round(oy - cached.anchorY)
+      );
+    }
+  }
+
+  // 5b. Subtle Transitional Scenery Patina (Precomputed neighbor lookup via sceneryPatinaCache)
+  private renderTransitionalSceneryPatina(
+    ctx: CanvasRenderingContext2D,
+    ox: number,
+    oy: number,
+    obj: SceneryEntity,
+    cachedPatina?: string
+  ): void {
+    const rawPatina = cachedPatina ?? this.sceneryPatinaCache.get(obj) ?? 'NONE';
+    if (!rawPatina || rawPatina === 'NONE') return;
+
+    const sepIdx = rawPatina.lastIndexOf('_');
+    const neighborBiome = sepIdx > 0 ? rawPatina.slice(0, sepIdx) : rawPatina;
+    const intensity = rawPatina.endsWith('_1') ? 1.0 : 0.55;
+
     const sz = obj.sz || 48;
     const baseW = sz * 0.75;
     const baseCenterX = ox + sz * 0.5;
@@ -4552,188 +5520,227 @@ export class MapManager {
     ctx.restore();
   }
 
-  // 6. Overhead Architecture & High Canopies (Drawn AFTER Player / Entities with subtle player clearance transparency)
-  public renderOverhead(ctx: CanvasRenderingContext2D, camera: Camera, playerPos?: { x: number; y: number }): void {
-    const transformA = ctx.getTransform ? ctx.getTransform().a : 1;
-    const transformD = ctx.getTransform ? ctx.getTransform().d : 1;
-    const w = transformA > 0 ? ctx.canvas.width / transformA : 800;
-    const h = transformD > 0 ? ctx.canvas.height / transformD : 450;
+  // 6. Overhead Architecture & High Canopies (Spatial Bucket + OffscreenCanvas Cache)
+  public renderOverhead(
+    ctx: CanvasRenderingContext2D,
+    camera: Camera,
+    playerPos?: { x: number; y: number },
+    w: number = 800,
+    h: number = 450
+  ): void {
     const sz = this.TILE_SIZE;
     const time = Date.now() / 1000;
+    const bSize = this.spatialBucketSize;
+    const startBC = Math.floor((camera.x - 100) / bSize);
+    const endBC = Math.floor((camera.x + w + 100) / bSize);
+    const startBR = Math.floor((camera.y - 100) / bSize);
+    const endBR = Math.floor((camera.y + h + 100) / bSize);
 
-    for (const obj of this.cenarioObjetos) {
-      const ox = obj.x - camera.x;
-      const oy = obj.y - camera.y;
+    for (let br = startBR; br <= endBR; br++) {
+      for (let bc = startBC; bc <= endBC; bc++) {
+        const bucket = this.overheadBuckets.get(`${bc},${br}`);
+        if (!bucket) continue;
 
-      if (ox < -80 || ox > w + 80 || oy < -100 || oy > h + 80) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const obj = bucket[i];
+          const ox = obj.x - camera.x;
+          const oy = obj.y - camera.y;
+          if (ox < -80 || ox > w + 80 || oy < -100 || oy > h + 80) continue;
 
-      // Cinematic clearance: if player walks under overhead structure, soften opacity so Lucky is never hidden
-      let isPlayerUnder = false;
-      if (playerPos) {
-        const dx = (obj.x + sz / 2) - (playerPos.x + 16);
-        const dy = (obj.y + sz / 2) - (playerPos.y + 16);
-        if (Math.abs(dx) < 36 && Math.abs(dy) < 48) {
-          isPlayerUnder = true;
-        }
-      }
-
-      if (obj.type === 'torii') {
-        // Torii Gate Upper Crossbeams (Kasagi, Shimaki & Nuki) elevated for authentic player clearance
-        ctx.save();
-        if (isPlayerUnder) ctx.globalAlpha = 0.52;
-        // 1. Lower Tie Beam (Nuki) with mortise wedge ends and tonal outline
-        ctx.fillStyle = '#7f1d1d'; // Shadow underside
-        ctx.fillRect(ox + 4, oy + 4, sz - 8, 5);
-        ctx.fillStyle = '#b91c1c'; // Vermilion body
-        ctx.fillRect(ox + 4, oy + 5, sz - 8, 3);
-        ctx.fillStyle = '#ef4444'; // Sunlit top edge (120°)
-        ctx.fillRect(ox + 4, oy + 5, sz - 8, 1);
-
-        // Tonal outline on Nuki tie beam
-        ctx.strokeStyle = '#450a0a';
-        ctx.lineWidth = 1.0;
-        ctx.strokeRect(ox + 4, oy + 4, sz - 8, 5);
-
-        // Kasagi underside rafter bracket blocks (Hijiki)
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(ox + 10, oy, 5, 4);
-        ctx.fillRect(ox + sz - 15, oy, 5, 4);
-
-        // 2. Grand Curved Kasagi Roof (Black Lacquer with Upward Flared Horns)
-        ctx.fillStyle = '#0f172a';
-        ctx.beginPath();
-        ctx.moveTo(ox - 8, oy - 10);
-        ctx.quadraticCurveTo(ox + sz / 2, oy - 6, ox + sz + 8, oy - 10);
-        ctx.lineTo(ox + sz + 6, oy - 3);
-        ctx.quadraticCurveTo(ox + sz / 2, oy - 1, ox - 6, oy - 3);
-        ctx.closePath();
-        ctx.fill();
-
-        // Kasagi Gold Edge Trim
-        ctx.strokeStyle = '#facc15';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(ox - 8, oy - 10);
-        ctx.quadraticCurveTo(ox + sz / 2, oy - 6.5, ox + sz + 8, oy - 10);
-        ctx.stroke();
-
-        // Tonal Kasagi contour
-        ctx.strokeStyle = '#020617';
-        ctx.lineWidth = 1.0;
-        ctx.beginPath();
-        ctx.moveTo(ox - 8, oy - 10);
-        ctx.quadraticCurveTo(ox + sz / 2, oy - 6, ox + sz + 8, oy - 10);
-        ctx.lineTo(ox + sz + 6, oy - 3);
-        ctx.quadraticCurveTo(ox + sz / 2, oy - 1, ox - 6, oy - 3);
-        ctx.closePath();
-        ctx.stroke();
-
-        // Center Gold Shinto Shrine Medallion (Gaku Tablet)
-        ctx.fillStyle = '#b45309';
-        ctx.fillRect(ox + sz / 2 - 5, oy - 3, 10, 9);
-        ctx.fillStyle = '#facc15';
-        ctx.fillRect(ox + sz / 2 - 4, oy - 2, 8, 7);
-        ctx.fillStyle = '#78350f';
-        ctx.fillRect(ox + sz / 2 - 2, oy, 4, 3);
-        ctx.strokeStyle = '#451a03';
-        ctx.lineWidth = 0.9;
-        ctx.strokeRect(ox + sz / 2 - 5, oy - 3, 10, 9);
-        ctx.restore();
-      } else if (obj.type === 'cerejeira') {
-        // Forefront Drooping Sakura Blossom Canopy aligned to tree variant
-        ctx.save();
-        if (isPlayerUnder) ctx.globalAlpha = 0.52;
-        const seed = Math.abs(Math.floor((obj.x * 37 + obj.y * 19 + (obj.id ? obj.id.charCodeAt(0) * 11 : 0)) / 8));
-        const variant = seed % 3;
-        const sway = Math.sin(time * 0.8 + ox * 0.05 + variant) * 2;
-        ctx.translate(sway, 0);
-
-        // High blossom clusters with multi-lobed floral depth and tonal raspberry contours
-        const drawOverheadBunch = (bx: number, by: number, r: number) => {
-          // 1. Underside carmine shadow lobes (offset down-right)
-          ctx.fillStyle = '#831843';
-          ctx.beginPath();
-          ctx.ellipse(bx - r * 0.3 + 1.5, by - r * 0.12 + 1.8, r * 0.5, r * 0.45, -0.15, 0, Math.PI * 2);
-          ctx.ellipse(bx + r * 0.3 + 1.5, by - r * 0.1 + 1.8, r * 0.48, r * 0.42, 0.15, 0, Math.PI * 2);
-          ctx.ellipse(bx + 1.5, by - r * 0.25 + 1.8, r * 0.54, r * 0.48, 0, 0, Math.PI * 2);
-          ctx.fill();
-
-          // 2. Midtone pink blossom body
-          ctx.fillStyle = '#f472b6';
-          ctx.beginPath();
-          ctx.ellipse(bx - r * 0.3, by - r * 0.12, r * 0.5, r * 0.45, -0.15, 0, Math.PI * 2);
-          ctx.ellipse(bx + r * 0.3, by - r * 0.1, r * 0.48, r * 0.42, 0.15, 0, Math.PI * 2);
-          ctx.ellipse(bx, by - r * 0.25, r * 0.54, r * 0.48, 0, 0, Math.PI * 2);
-          ctx.fill();
-
-          // 3. Sunlit crest highlights (120°)
-          ctx.fillStyle = '#fce7f3';
-          ctx.beginPath();
-          ctx.ellipse(bx - r * 0.25, by - r * 0.25, r * 0.38, r * 0.32, -0.15, 0, Math.PI * 2);
-          ctx.ellipse(bx - r * 0.05, by - r * 0.35, r * 0.4, r * 0.3, 0, 0, Math.PI * 2);
-          ctx.fill();
-
-          // Specular gleam
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.ellipse(bx - r * 0.18, by - r * 0.38, r * 0.2, r * 0.16, 0, 0, Math.PI * 2);
-          ctx.fill();
-
-          // 4. Tonal raspberry contour
-          ctx.strokeStyle = '#9d174d';
-          ctx.lineWidth = 1.0;
-          ctx.beginPath();
-          ctx.ellipse(bx - r * 0.3, by - r * 0.12, r * 0.5, r * 0.45, -0.15, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.ellipse(bx + r * 0.3, by - r * 0.1, r * 0.48, r * 0.42, 0.15, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.ellipse(bx, by - r * 0.25, r * 0.54, r * 0.48, 0, 0, Math.PI * 2);
-          ctx.stroke();
-
-          // 5. Delicate 5-petaled floret
-          ctx.fillStyle = '#ffffff';
-          for (let fp = 0; fp < 5; fp++) {
-            const fa = (fp * Math.PI * 2) / 5;
-            ctx.beginPath();
-            ctx.ellipse(bx + Math.cos(fa) * 2.2, by + Math.sin(fa) * 2.2, 1.6, 1.0, fa, 0, Math.PI * 2);
-            ctx.fill();
+          let isPlayerUnder = false;
+          if (playerPos) {
+            const dx = (obj.x + sz / 2) - (playerPos.x + 16);
+            const dy = (obj.y + sz / 2) - (playerPos.y + 16);
+            if (Math.abs(dx) < 36 && Math.abs(dy) < 48) {
+              isPlayerUnder = true;
+            }
           }
-          ctx.fillStyle = '#db2777';
-          ctx.beginPath();
-          ctx.arc(bx, by, 1.1, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#fef08a';
-          ctx.fillRect(bx - 0.4, by - 0.4, 0.8, 0.8);
-        };
 
-        if (variant === 1) {
-          // Ancient Sakura: Left-cascading bough
-          drawOverheadBunch(ox + sz / 2 - 18, oy + sz - 50, 11);
-          drawOverheadBunch(ox + sz / 2 - 4, oy + sz - 61, 13);
-          drawOverheadBunch(ox + sz / 2 + 12, oy + sz - 51, 10);
-        } else if (variant === 2) {
-          // Twin-fork Sakura: Broad dual crest
-          drawOverheadBunch(ox + sz / 2 - 14, oy + sz - 56, 12);
-          drawOverheadBunch(ox + sz / 2 + 14, oy + sz - 55, 12);
-          drawOverheadBunch(ox + sz / 2, oy + sz - 62, 13);
-        } else {
-          // Classic Sakura canopy
-          drawOverheadBunch(ox + sz / 2 - 12, oy + sz - 54, 11);
-          drawOverheadBunch(ox + sz / 2 + 14, oy + sz - 50, 10);
-          drawOverheadBunch(ox + sz / 2, oy + sz - 60, 13);
-        }
+          if (obj.type === 'torii') {
+            const cacheKey = `oh_torii_${sz}`;
+            let cached = this.overheadSpriteCache.get(cacheKey);
+            if (!cached) {
+              const anchorX = 48;
+              const anchorY = 64;
+              const { canvas, ctx: oCtxRaw } = this.createScratchCanvas(144, 128);
+              const oCtx = oCtxRaw as CanvasRenderingContext2D;
+              const px = anchorX;
+              const py = anchorY;
 
-        ctx.restore();
-      } else if (obj.type === 'casa_minka') {
-        // High Minka Roof Eaves with subtle player clearance transparency when Lucky walks near or under the roof
-        if (isPlayerUnder) {
-          ctx.save();
-          ctx.globalAlpha = 0.52;
-          const seed = Math.abs(Math.floor((obj.x * 37 + obj.y * 19 + (obj.id ? obj.id.charCodeAt(0) * 11 : 0)) / 8));
-          this.desenharCasaMinka(ctx, ox, oy, obj.sz, seed);
-          ctx.restore();
+              oCtx.fillStyle = '#7f1d1d';
+              oCtx.fillRect(px + 4, py + 4, sz - 8, 5);
+              oCtx.fillStyle = '#b91c1c';
+              oCtx.fillRect(px + 4, py + 5, sz - 8, 3);
+              oCtx.fillStyle = '#ef4444';
+              oCtx.fillRect(px + 4, py + 5, sz - 8, 1);
+
+              oCtx.strokeStyle = '#450a0a';
+              oCtx.lineWidth = 1.0;
+              oCtx.strokeRect(px + 4, py + 4, sz - 8, 5);
+
+              oCtx.fillStyle = '#0f172a';
+              oCtx.fillRect(px + 10, py, 5, 4);
+              oCtx.fillRect(px + sz - 15, py, 5, 4);
+
+              oCtx.fillStyle = '#0f172a';
+              oCtx.beginPath();
+              oCtx.moveTo(px - 8, py - 10);
+              oCtx.quadraticCurveTo(px + sz / 2, py - 6, px + sz + 8, py - 10);
+              oCtx.lineTo(px + sz + 6, py - 3);
+              oCtx.quadraticCurveTo(px + sz / 2, py - 1, px - 6, py - 3);
+              oCtx.closePath();
+              oCtx.fill();
+
+              oCtx.strokeStyle = '#facc15';
+              oCtx.lineWidth = 1.2;
+              oCtx.beginPath();
+              oCtx.moveTo(px - 8, py - 10);
+              oCtx.quadraticCurveTo(px + sz / 2, py - 6.5, px + sz + 8, py - 10);
+              oCtx.stroke();
+
+              oCtx.strokeStyle = '#020617';
+              oCtx.lineWidth = 1.0;
+              oCtx.beginPath();
+              oCtx.moveTo(px - 8, py - 10);
+              oCtx.quadraticCurveTo(px + sz / 2, py - 6, px + sz + 8, py - 10);
+              oCtx.lineTo(px + sz + 6, py - 3);
+              oCtx.quadraticCurveTo(px + sz / 2, py - 1, px - 6, py - 3);
+              oCtx.closePath();
+              oCtx.stroke();
+
+              oCtx.fillStyle = '#b45309';
+              oCtx.fillRect(px + sz / 2 - 5, py - 3, 10, 9);
+              oCtx.fillStyle = '#facc15';
+              oCtx.fillRect(px + sz / 2 - 4, py - 2, 8, 7);
+              oCtx.fillStyle = '#78350f';
+              oCtx.fillRect(px + sz / 2 - 2, py, 4, 3);
+              oCtx.strokeStyle = '#451a03';
+              oCtx.lineWidth = 0.9;
+              oCtx.strokeRect(px + sz / 2 - 5, py - 3, 10, 9);
+
+              cached = { canvas, anchorX, anchorY };
+              this.overheadSpriteCache.set(cacheKey, cached);
+            }
+
+            if (isPlayerUnder) {
+              ctx.save();
+              ctx.globalAlpha = 0.52;
+              ctx.drawImage(
+                cached.canvas as CanvasImageSource,
+                Math.round(ox - cached.anchorX),
+                Math.round(oy - cached.anchorY)
+              );
+              ctx.restore();
+            } else {
+              ctx.drawImage(
+                cached.canvas as CanvasImageSource,
+                Math.round(ox - cached.anchorX),
+                Math.round(oy - cached.anchorY)
+              );
+            }
+          } else if (obj.type === 'cerejeira') {
+            const seed = Math.abs(Math.floor((obj.x * 37 + obj.y * 19 + (obj.id ? obj.id.charCodeAt(0) * 11 : 0)) / 8));
+            const variant = seed % 3;
+            const cacheKey = `oh_cerejeira_${variant}_${sz}`;
+            let cached = this.overheadSpriteCache.get(cacheKey);
+
+            if (!cached) {
+              const anchorX = 56;
+              const anchorY = 88;
+              const { canvas, ctx: oCtxRaw } = this.createScratchCanvas(160, 144);
+              const oCtx = oCtxRaw as CanvasRenderingContext2D;
+              const px = anchorX;
+              const py = anchorY;
+
+              const drawOverheadBunch = (bx: number, by: number, r: number) => {
+                oCtx.fillStyle = '#831843';
+                oCtx.beginPath();
+                oCtx.ellipse(bx - r * 0.3 + 1.5, by - r * 0.12 + 1.8, r * 0.5, r * 0.45, -0.15, 0, Math.PI * 2);
+                oCtx.ellipse(bx + r * 0.3 + 1.5, by - r * 0.1 + 1.8, r * 0.48, r * 0.42, 0.15, 0, Math.PI * 2);
+                oCtx.ellipse(bx + 1.5, by - r * 0.25 + 1.8, r * 0.54, r * 0.48, 0, 0, Math.PI * 2);
+                oCtx.fill();
+
+                oCtx.fillStyle = '#f472b6';
+                oCtx.beginPath();
+                oCtx.ellipse(bx - r * 0.3, by - r * 0.12, r * 0.5, r * 0.45, -0.15, 0, Math.PI * 2);
+                oCtx.ellipse(bx + r * 0.3, by - r * 0.1, r * 0.48, r * 0.42, 0.15, 0, Math.PI * 2);
+                oCtx.ellipse(bx, by - r * 0.25, r * 0.54, r * 0.48, 0, 0, Math.PI * 2);
+                oCtx.fill();
+
+                oCtx.fillStyle = '#fce7f3';
+                oCtx.beginPath();
+                oCtx.ellipse(bx - r * 0.25, by - r * 0.25, r * 0.38, r * 0.32, -0.15, 0, Math.PI * 2);
+                oCtx.ellipse(bx - r * 0.05, by - r * 0.35, r * 0.4, r * 0.3, 0, 0, Math.PI * 2);
+                oCtx.fill();
+
+                oCtx.fillStyle = '#ffffff';
+                oCtx.beginPath();
+                oCtx.ellipse(bx - r * 0.18, by - r * 0.38, r * 0.2, r * 0.16, 0, 0, Math.PI * 2);
+                oCtx.fill();
+
+                oCtx.strokeStyle = '#9d174d';
+                oCtx.lineWidth = 1.0;
+                oCtx.beginPath();
+                oCtx.ellipse(bx - r * 0.3, by - r * 0.12, r * 0.5, r * 0.45, -0.15, 0, Math.PI * 2);
+                oCtx.stroke();
+                oCtx.beginPath();
+                oCtx.ellipse(bx + r * 0.3, by - r * 0.1, r * 0.48, r * 0.42, 0.15, 0, Math.PI * 2);
+                oCtx.stroke();
+                oCtx.beginPath();
+                oCtx.ellipse(bx, by - r * 0.25, r * 0.54, r * 0.48, 0, 0, Math.PI * 2);
+                oCtx.stroke();
+
+                oCtx.fillStyle = '#ffffff';
+                for (let fp = 0; fp < 5; fp++) {
+                  const fa = (fp * Math.PI * 2) / 5;
+                  oCtx.beginPath();
+                  oCtx.ellipse(bx + Math.cos(fa) * 2.2, by + Math.sin(fa) * 2.2, 1.6, 1.0, fa, 0, Math.PI * 2);
+                  oCtx.fill();
+                }
+                oCtx.fillStyle = '#db2777';
+                oCtx.beginPath();
+                oCtx.arc(bx, by, 1.1, 0, Math.PI * 2);
+                oCtx.fill();
+                oCtx.fillStyle = '#fef08a';
+                oCtx.fillRect(bx - 0.4, by - 0.4, 0.8, 0.8);
+              };
+
+              if (variant === 1) {
+                drawOverheadBunch(px + sz / 2 - 18, py + sz - 50, 11);
+                drawOverheadBunch(px + sz / 2 - 4, py + sz - 61, 13);
+                drawOverheadBunch(px + sz / 2 + 12, py + sz - 51, 10);
+              } else if (variant === 2) {
+                drawOverheadBunch(px + sz / 2 - 14, py + sz - 56, 12);
+                drawOverheadBunch(px + sz / 2 + 14, py + sz - 55, 12);
+                drawOverheadBunch(px + sz / 2, py + sz - 62, 13);
+              } else {
+                drawOverheadBunch(px + sz / 2 - 12, py + sz - 54, 11);
+                drawOverheadBunch(px + sz / 2 + 14, py + sz - 50, 10);
+                drawOverheadBunch(px + sz / 2, py + sz - 60, 13);
+              }
+
+              cached = { canvas, anchorX, anchorY };
+              this.overheadSpriteCache.set(cacheKey, cached);
+            }
+
+            const sway = Math.sin(time * 0.8 + ox * 0.05 + variant) * 2;
+            if (isPlayerUnder) {
+              ctx.save();
+              ctx.globalAlpha = 0.52;
+              ctx.drawImage(
+                cached.canvas as CanvasImageSource,
+                Math.round(ox - cached.anchorX + sway),
+                Math.round(oy - cached.anchorY)
+              );
+              ctx.restore();
+            } else {
+              ctx.drawImage(
+                cached.canvas as CanvasImageSource,
+                Math.round(ox - cached.anchorX + sway),
+                Math.round(oy - cached.anchorY)
+              );
+            }
+          }
         }
       }
     }
@@ -4755,7 +5762,7 @@ export class MapManager {
     // Viewport central biome determination
     const camCenterR = Math.max(0, Math.min(this.ROWS - 1, Math.floor((camera.y + h * 0.5) / this.TILE_SIZE)));
     const camCenterC = Math.max(0, Math.min(this.COLS - 1, Math.floor((camera.x + w * 0.5) / this.TILE_SIZE)));
-    const currentBiome = this.getBiomeAt(camCenterR, camCenterC);
+    const currentBiome = this.getLegacyBiomeAt(camCenterC, camCenterR);
 
     ctx.save();
 
@@ -4798,111 +5805,16 @@ export class MapManager {
       }
     }
 
-    // 3. BAMBU: Forest Kodama Spirit Motes & Glowing Green Fireflies (Sparse & gentle)
-    if (currentBiome === 'BAMBU') {
-      for (let i = 0; i < 6; i++) {
-        const pulse = Math.abs(Math.sin(time * 2.4 + i * 1.1));
-        const fx = ((camera.x * 0.05 + i * 135 + Math.sin(time * 1.1 + i * 1.3) * 24 + windForce * 10) % (w + 40)) - 20;
-        const fy = ((camera.y * 0.05 + i * 80 - time * 12) % (h + 40)) - 20;
+    // 3. BAMBU: Atmosfera esmeralda, feixes Komorebi e folhas pixel-art são renderizados na Camada 4 por BambooForestLandmarksManager
 
-        // Soft radial glow aura
-        const glow = ctx.createRadialGradient(fx, fy, 1, fx, fy, 7 + pulse * 3);
-        glow.addColorStop(0, `rgba(163, 230, 53, ${0.55 + pulse * 0.25})`);
-        glow.addColorStop(0.5, `rgba(74, 222, 128, ${0.25 + pulse * 0.15})`);
-        glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(fx, fy, 7 + pulse * 3, 0, Math.PI * 2);
-        ctx.fill();
+    // 4. LAVA: Brasas incandescentes, cinzas pixel-art e tonalidade alaranjada são renderizados na Camada 4 por LavaFieldLandmarksManager
 
-        // Bright spirit core
-        ctx.fillStyle = '#fef08a';
-        ctx.beginPath();
-        ctx.arc(fx, fy, 1.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
+    // 5. LAGO_LOTUS: Pétalas de lótus cor-de-rosa, reflexos aquáticos e halos Tōrō nagashi são renderizados na Camada 4 por LotusLakeLandmarksManager
 
-    // 4. LAVA: Volcanic Caldera Embers & Thermal Sparks
-    if (currentBiome === 'LAVA') {
-      for (let i = 0; i < 7; i++) {
-        const pulse = Math.abs(Math.sin(time * 3.0 + i));
-        const ex = ((camera.x * 0.05 + i * 115 + Math.sin(time * 2.0 + i) * 16 + windForce * 8) % (w + 40)) - 20;
-        const ey = ((camera.y * 0.05 + i * 75 - time * 38) % (h + 40)) - 20;
+    // 6. NEVE: Nevasca pixel-art e atmosfera azul-celeste fria são renderizadas na Camada 4 por SnowMountainLandmarksManager
 
-        const emberGlow = ctx.createRadialGradient(ex, ey, 1, ex, ey, 5 + pulse * 2.5);
-        emberGlow.addColorStop(0, `rgba(254, 240, 138, ${0.85 * pulse})`);
-        emberGlow.addColorStop(0.4, `rgba(249, 115, 22, ${0.55 * pulse})`);
-        emberGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.fillStyle = emberGlow;
-        ctx.beginPath();
-        ctx.arc(ex, ey, 5 + pulse * 2.5, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(ex, ey, 1.1, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // 5. LAGO_LOTUS: Delicate Morning Mist Ribbons above the water
-    if (currentBiome === 'LAGO_LOTUS') {
-      for (let m = 0; m < 2; m++) {
-        const mx = (((time * 10 + m * 380) - camera.x * 0.2 + windForce * 15) % (w + 300)) - 150;
-        const my = 190 + m * 70 + Math.sin(time * 0.8 + m) * 8 - camera.y * 0.2;
-        ctx.fillStyle = m % 2 === 0 ? 'rgba(244, 114, 182, 0.045)' : 'rgba(45, 212, 191, 0.04)';
-        ctx.beginPath();
-        ctx.ellipse(mx, my, 110, 20, 0.04, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // 6. NEVE: Alpine Snow Mountain Sparkling Ice Crystals & Frost Needles
-    if (currentBiome === 'NEVE') {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-      for (let i = 0; i < 6; i++) {
-        const glint = Math.abs(Math.sin(time * 2.5 + i * 1.3));
-        if (glint > 0.45) {
-          const sx = ((camera.x * 0.06 + i * 130 + Math.sin(time * 1.1 + i) * 14 + windForce * 12) % (w + 40)) - 20;
-          const sy = ((camera.y * 0.06 + i * 85 + time * 14) % (h + 40)) - 20;
-          ctx.save();
-          ctx.globalAlpha = (glint - 0.45) / 0.55;
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(sx - 0.6, sy - 2.2, 1.2, 4.4);
-          ctx.fillRect(sx - 2.2, sy - 0.6, 4.4, 1.2);
-          ctx.restore();
-        }
-      }
-    }
-
-    // 7. DESERTO: Desert Dunes Warm Sand & Quartz Dust Shimmer
-    if (currentBiome === 'DESERTO') {
-      for (let i = 0; i < 6; i++) {
-        const dustGlint = Math.abs(Math.sin(time * 1.8 + i * 0.8));
-        const dx = ((camera.x * 0.08 + i * 135 + time * 20 + windForce * 22) % (w + 50)) - 25;
-        const dy = ((camera.y * 0.08 + i * 95 + Math.sin(time + i) * 10) % (h + 50)) - 25;
-        ctx.fillStyle = `rgba(253, 230, 138, ${0.38 * dustGlint})`;
-        ctx.beginPath();
-        ctx.ellipse(dx, dy, 2.0, 1.2, 0.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // 8. PALACIO_AGUA: Aquatic Bioluminescent Bubbles floating upward
-    if (currentBiome === 'PALACIO_AGUA') {
-      for (let i = 0; i < 5; i++) {
-        const bx = ((camera.x * 0.04 + i * 160 + Math.sin(time * 1.4 + i) * 12) % (w + 40)) - 20;
-        const by = ((camera.y * 0.04 + i * 100 - time * 24) % (h + 40)) - 20;
-        ctx.strokeStyle = 'rgba(103, 232, 249, 0.5)';
-        ctx.lineWidth = 1.0;
-        ctx.beginPath();
-        ctx.arc(bx, by, 2.5, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
-        ctx.fillRect(bx - 0.8, by - 0.8, 1, 1);
-      }
-    }
+    // 7. DESERTO (BEACH_SUL) & 8. PALACIO_AGUA (PALACIO_SUBAQUATICO):
+    // Brilhos solares na água, pétalas de hibisco e bolhas iridescentes são renderizados na Camada 4 por BeachAndPalaceLandmarksManager
 
     // 9. CIDADE_SKATE: Urban Asphalt Dust Wisps
     if (currentBiome === 'CIDADE_SKATE') {
@@ -4919,22 +5831,38 @@ export class MapManager {
     ctx.restore();
   }
 
+  private getCornerGlowCanvas(
+    key: string,
+    size: number,
+    cx: number,
+    cy: number,
+    stops: [number, string][]
+  ): OffscreenCanvas | HTMLCanvasElement {
+    let cached = this.cornerGlowCache.get(key);
+    if (!cached) {
+      const { canvas, ctx } = this.createScratchCanvas(size, size);
+      const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, size);
+      for (const [offset, color] of stops) {
+        grad.addColorStop(offset, color);
+      }
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, size, size);
+      cached = canvas;
+      this.cornerGlowCache.set(key, cached);
+    }
+    return cached;
+  }
+
   // 8. Foreground Cinematic Composition Framing (Ultra-subtle edge vignette framing to create depth)
   // Strict rule: ONLY touches extreme screen borders (outer 25-36px); center 85% is 100% crystal clear.
-  public renderForegroundFraming(ctx: CanvasRenderingContext2D, camera: Camera): void {
-    const transformA = ctx.getTransform ? ctx.getTransform().a : 1;
-    const transformD = ctx.getTransform ? ctx.getTransform().d : 1;
-    const w = transformA > 0 ? ctx.canvas.width / transformA : 800;
-    const h = transformD > 0 ? ctx.canvas.height / transformD : 450;
+  public renderForegroundFraming(ctx: CanvasRenderingContext2D, camera: Camera, w: number = 800, h: number = 450): void {
     const centerR = Math.max(0, Math.min(this.ROWS - 1, Math.floor((camera.y + h / 2) / this.TILE_SIZE)));
     const centerC = Math.max(0, Math.min(this.COLS - 1, Math.floor((camera.x + w / 2) / this.TILE_SIZE)));
-    const biome = this.getBiomeAt(centerR, centerC);
+    const biome = this.getLegacyBiomeAt(centerC, centerR);
 
     ctx.save();
 
     if (biome === 'BAMBU') {
-      // Slender atmospheric bamboo silhouettes softly framing extreme left and right viewport edges (< 24px)
-      // Left edge stalk
       ctx.fillStyle = 'rgba(6, 36, 25, 0.42)';
       ctx.beginPath();
       ctx.moveTo(-10, 0);
@@ -4942,27 +5870,22 @@ export class MapManager {
       ctx.lineTo(-10, h);
       ctx.closePath();
       ctx.fill();
-      // Left delicate leaves pointing slightly in (never exceeding x=26)
       ctx.beginPath();
       ctx.ellipse(18, 90, 14, 3.5, 0.28, 0, Math.PI * 2);
       ctx.ellipse(19, 240, 13, 3.0, -0.22, 0, Math.PI * 2);
       ctx.fill();
 
-      // Right edge stalk
       ctx.beginPath();
       ctx.moveTo(w + 10, 0);
       ctx.quadraticCurveTo(w - 12, h * 0.55, w - 8, h);
       ctx.lineTo(w + 10, h);
       ctx.closePath();
       ctx.fill();
-      // Right leaves
       ctx.beginPath();
       ctx.ellipse(w - 16, 150, 14, 3.5, -0.28, 0, Math.PI * 2);
       ctx.ellipse(w - 18, 310, 13, 3.0, 0.22, 0, Math.PI * 2);
       ctx.fill();
-
     } else if (biome === 'VILA' || biome === 'LAGO_LOTUS') {
-      // Delicate cherry blossom twig in the extreme top-left corner (y < 28, x < 48)
       ctx.strokeStyle = 'rgba(41, 24, 17, 0.6)';
       ctx.lineWidth = 2.8;
       ctx.lineCap = 'round';
@@ -4971,7 +5894,6 @@ export class MapManager {
       ctx.quadraticCurveTo(18, 9, 44, 4);
       ctx.stroke();
 
-      // Soft out-of-focus sakura petals clustering around the corner twig
       ctx.fillStyle = 'rgba(244, 114, 182, 0.65)';
       ctx.beginPath();
       ctx.arc(14, 11, 5.5, 0, Math.PI * 2);
@@ -4983,62 +5905,42 @@ export class MapManager {
       ctx.arc(13, 10, 2.8, 0, Math.PI * 2);
       ctx.arc(27, 8, 2.4, 0, Math.PI * 2);
       ctx.fill();
-
     } else if (biome === 'NEVE') {
-      // Soft crystalline frost in extreme top corners (translucent, non-intrusive < 50px)
-      const frostGradL = ctx.createRadialGradient(0, 0, 0, 0, 0, 52);
-      frostGradL.addColorStop(0, 'rgba(224, 242, 254, 0.25)');
-      frostGradL.addColorStop(0.7, 'rgba(255, 255, 255, 0.06)');
-      frostGradL.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      ctx.fillStyle = frostGradL;
-      ctx.fillRect(0, 0, 55, 55);
-
-      const frostGradR = ctx.createRadialGradient(w, 0, 0, w, 0, 52);
-      frostGradR.addColorStop(0, 'rgba(224, 242, 254, 0.25)');
-      frostGradR.addColorStop(0.7, 'rgba(255, 255, 255, 0.06)');
-      frostGradR.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      ctx.fillStyle = frostGradR;
-      ctx.fillRect(w - 55, 0, 55, 55);
-
+      const frostL = this.getCornerGlowCanvas('fg_neve_l', 55, 0, 0, [
+        [0, 'rgba(224, 242, 254, 0.25)'],
+        [0.7, 'rgba(255, 255, 255, 0.06)'],
+        [1, 'rgba(255, 255, 255, 0)'],
+      ]);
+      const frostR = this.getCornerGlowCanvas('fg_neve_r', 55, 55, 0, [
+        [0, 'rgba(224, 242, 254, 0.25)'],
+        [0.7, 'rgba(255, 255, 255, 0.06)'],
+        [1, 'rgba(255, 255, 255, 0)'],
+      ]);
+      ctx.drawImage(frostL as CanvasImageSource, 0, 0);
+      ctx.drawImage(frostR as CanvasImageSource, w - 55, 0);
     } else if (biome === 'CIDADE_SKATE') {
-      // Sleek street silhouette rim on extreme left border (x < 10)
       ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
       ctx.fillRect(0, 0, 8, h);
       ctx.fillStyle = 'rgba(251, 191, 36, 0.18)';
       ctx.fillRect(6, 0, 2, h);
-
     } else if (biome === 'DESERTO') {
-      // Soft warm sun-dappled edge gradient at bottom-right corner (< 65px)
-      const desertGrad = ctx.createRadialGradient(w, h, 0, w, h, 65);
-      desertGrad.addColorStop(0, 'rgba(217, 119, 6, 0.14)');
-      desertGrad.addColorStop(1, 'rgba(217, 119, 6, 0)');
-      ctx.fillStyle = desertGrad;
-      ctx.fillRect(w - 65, h - 65, 65, 65);
-
-      // Subtle dry silhouette twig in top-right corner
-      ctx.strokeStyle = 'rgba(69, 26, 3, 0.45)';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(w + 2, -2);
-      ctx.lineTo(w - 22, 14);
-      ctx.lineTo(w - 34, 10);
-      ctx.stroke();
-
+      const desertCorner = this.getCornerGlowCanvas('fg_deserto', 65, 65, 65, [
+        [0, 'rgba(255, 214, 102, 0.12)'],
+        [1, 'rgba(255, 214, 102, 0)'],
+      ]);
+      ctx.drawImage(desertCorner as CanvasImageSource, w - 65, h - 65);
     } else if (biome === 'LAVA') {
-      // Volcanic dark basalt edge framing in extreme corners with subtle hearth warmth (< 50px)
-      const lavaGradL = ctx.createRadialGradient(0, 0, 0, 0, 0, 50);
-      lavaGradL.addColorStop(0, 'rgba(69, 10, 10, 0.25)');
-      lavaGradL.addColorStop(1, 'rgba(69, 10, 10, 0)');
-      ctx.fillStyle = lavaGradL;
-      ctx.fillRect(0, 0, 50, 50);
-
+      const lavaCorner = this.getCornerGlowCanvas('fg_lava', 50, 0, 0, [
+        [0, 'rgba(69, 10, 10, 0.25)'],
+        [1, 'rgba(69, 10, 10, 0)'],
+      ]);
+      ctx.drawImage(lavaCorner as CanvasImageSource, 0, 0);
     } else if (biome === 'PALACIO_AGUA') {
-      // Subtle sea-glass aquamarine corner vignette
-      const seaGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, 55);
-      seaGrad.addColorStop(0, 'rgba(6, 182, 212, 0.18)');
-      seaGrad.addColorStop(1, 'rgba(6, 182, 212, 0)');
-      ctx.fillStyle = seaGrad;
-      ctx.fillRect(0, 0, 55, 55);
+      const seaCorner = this.getCornerGlowCanvas('fg_palacio', 55, 0, 0, [
+        [0, 'rgba(0, 180, 216, 0.14)'],
+        [1, 'rgba(0, 180, 216, 0)'],
+      ]);
+      ctx.drawImage(seaCorner as CanvasImageSource, 0, 0);
     }
 
     ctx.restore();
@@ -5085,12 +5987,12 @@ export class MapManager {
   // Hand-Crafted Mountain Formations & Cliffs (Tile 3) — Chiseled Polygonal Facets, 120° Light Cristas & Biome Geologies
   private desenharBlocoMontanha(ctx: CanvasRenderingContext2D, x: number, y: number, sz: number, bioma: string, r: number = 0, c: number = 0): void {
     ctx.save();
-    const isDistantMountain = r < 5 || (r > 38 && c < 18) || (r > 0 && r < this.ROWS - 1 && this.mapaMatriz[r + 1]?.[c] === 3);
+    const isDistantMountain = r < 5 || (r > 38 && c < 18) || (r > 0 && r < this.ROWS - 1 && this.mapaMatriz[r + 1]?.[c] === TileType.MOUNTAIN_WALL);
 
-    const hasLeft = c > 0 && this.mapaMatriz[r][c - 1] === 3;
-    const hasRight = c < this.COLS - 1 && this.mapaMatriz[r][c + 1] === 3;
-    const hasTop = r > 0 && this.mapaMatriz[r - 1][c] === 3;
-    const hasBottom = r < this.ROWS - 1 && this.mapaMatriz[r + 1][c] === 3;
+    const hasLeft = c > 0 && this.mapaMatriz[r][c - 1] === TileType.MOUNTAIN_WALL;
+    const hasRight = c < this.COLS - 1 && this.mapaMatriz[r][c + 1] === TileType.MOUNTAIN_WALL;
+    const hasTop = r > 0 && this.mapaMatriz[r - 1][c] === TileType.MOUNTAIN_WALL;
+    const hasBottom = r < this.ROWS - 1 && this.mapaMatriz[r + 1][c] === TileType.MOUNTAIN_WALL;
 
     const h1 = this.getHash(r * 7 + 13, c * 11 + 17);
     const h2 = this.getHash(r * 13 + 29, c * 17 + 31);
@@ -5523,14 +6425,16 @@ export class MapManager {
   private desenharPinheiro(ctx: CanvasRenderingContext2D, x: number, y: number, sz: number, comNeve = false, seed = 0): void {
     ctx.save();
     const variant = seed % 3;
-    const time = Date.now() / 1500;
-    const breezeBase = Math.sin(time * 0.8 + x * 0.03 + y * 0.015 + seed * 1.4) * 0.022;
-    const breezeGust = Math.sin(time * 1.6 + x * 0.06 + seed * 0.6) * 0.007;
-    const sway = breezeBase + breezeGust;
+    const time = this.isBakingScenerySprite ? 0 : Date.now() / 1500;
+    if (!this.isBakingScenerySprite) {
+      const breezeBase = Math.sin(time * 0.8 + x * 0.03 + y * 0.015 + seed * 1.4) * 0.022;
+      const breezeGust = Math.sin(time * 1.6 + x * 0.06 + seed * 0.6) * 0.007;
+      const sway = breezeBase + breezeGust;
 
-    ctx.translate(x + sz / 2, y + sz - 4);
-    ctx.rotate(sway);
-    ctx.translate(-(x + sz / 2), -(y + sz - 4));
+      ctx.translate(x + sz / 2, y + sz - 4);
+      ctx.rotate(sway);
+      ctx.translate(-(x + sz / 2), -(y + sz - 4));
+    }
 
     // Ground contact shadow (Directional 120° cast penumbra + core ambient occlusion)
     ctx.fillStyle = comNeve ? 'rgba(30, 41, 59, 0.22)' : 'rgba(15, 23, 42, 0.22)';
@@ -5716,10 +6620,9 @@ export class MapManager {
 
     // Foliage Tiers: Authentic Multi-Lobed Japanese Matsu Cloud Pads (O-tama style)
     const drawTier = (cx: number, cy: number, radiusX: number, radiusY: number, hasSnow: boolean) => {
-      // Subtle organic breathing and desynchronized tier flex
-      const tierPhase = time * 1.5 + cx * 0.09 + cy * 0.07 + seed * 0.8;
-      const padSwayX = Math.sin(tierPhase) * 0.9;
-      const padSwayY = Math.cos(tierPhase * 0.85) * 0.45;
+      const tierPhase = this.isBakingScenerySprite ? 0 : time * 1.5 + cx * 0.09 + cy * 0.07 + seed * 0.8;
+      const padSwayX = this.isBakingScenerySprite ? 0 : Math.sin(tierPhase) * 0.9;
+      const padSwayY = this.isBakingScenerySprite ? 0 : Math.cos(tierPhase * 0.85) * 0.45;
       const tcx = cx + padSwayX;
       const tcy = cy + padSwayY;
 
@@ -5849,15 +6752,16 @@ export class MapManager {
   private desenharCerejeira(ctx: CanvasRenderingContext2D, x: number, y: number, sz: number, seed = 0): void {
     ctx.save();
     const variant = seed % 3;
-    const time = Date.now() / 1500;
-    // Harmonic layered breeze: primary slow swell + secondary gentle gust
-    const breezeBase = Math.sin(time * 0.85 + x * 0.025 + y * 0.015 + seed * 1.3) * 0.024;
-    const breezeGust = Math.sin(time * 1.7 + x * 0.06 + seed * 0.7) * 0.008;
-    const sway = breezeBase + breezeGust;
+    const time = this.isBakingScenerySprite ? 0 : Date.now() / 1500;
+    if (!this.isBakingScenerySprite) {
+      const breezeBase = Math.sin(time * 0.85 + x * 0.025 + y * 0.015 + seed * 1.3) * 0.024;
+      const breezeGust = Math.sin(time * 1.7 + x * 0.06 + seed * 0.7) * 0.008;
+      const sway = breezeBase + breezeGust;
 
-    ctx.translate(x + sz / 2, y + sz - 4);
-    ctx.rotate(sway);
-    ctx.translate(-(x + sz / 2), -(y + sz - 4));
+      ctx.translate(x + sz / 2, y + sz - 4);
+      ctx.rotate(sway);
+      ctx.translate(-(x + sz / 2), -(y + sz - 4));
+    }
 
     // Ground contact shadow (Directional 120° cast penumbra + core ambient occlusion)
     ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
@@ -5999,11 +6903,10 @@ export class MapManager {
 
     // Volumetric Multi-Lobed Sakura Blossom Cloud Clusters (Hanagasane style)
     const drawBlossomBunch = (bx: number, by: number, r: number) => {
-      // Micro-flutter for outer canopy boughs (desynchronized by cluster coordinates)
       const distFromTrunk = Math.abs(bx - (x + sz / 2));
-      const bPhase = time * 2.2 + bx * 0.12 + by * 0.08 + seed * 0.9;
-      const bFlutterX = Math.sin(bPhase) * (0.8 + distFromTrunk * 0.05);
-      const bFlutterY = Math.cos(bPhase * 0.85) * 0.5;
+      const bPhase = this.isBakingScenerySprite ? 0 : time * 2.2 + bx * 0.12 + by * 0.08 + seed * 0.9;
+      const bFlutterX = this.isBakingScenerySprite ? 0 : Math.sin(bPhase) * (0.8 + distFromTrunk * 0.05);
+      const bFlutterY = this.isBakingScenerySprite ? 0 : Math.cos(bPhase * 0.85) * 0.5;
       const curBx = bx + bFlutterX;
       const curBy = by + bFlutterY;
 
@@ -6110,14 +7013,16 @@ export class MapManager {
   private desenharBambu(ctx: CanvasRenderingContext2D, x: number, y: number, sz: number, seed = 0): void {
     ctx.save();
     const variant = seed % 3;
-    const time = Date.now() / 1300;
-    const breezeBase = Math.sin(time * 0.9 + x * 0.035 + y * 0.02 + seed * 1.5) * 0.034;
-    const breezeGust = Math.sin(time * 2.1 + x * 0.07 + seed * 0.6) * 0.01;
-    const sway = breezeBase + breezeGust;
+    const time = this.isBakingScenerySprite ? 0 : Date.now() / 1300;
+    if (!this.isBakingScenerySprite) {
+      const breezeBase = Math.sin(time * 0.9 + x * 0.035 + y * 0.02 + seed * 1.5) * 0.034;
+      const breezeGust = Math.sin(time * 2.1 + x * 0.07 + seed * 0.6) * 0.01;
+      const sway = breezeBase + breezeGust;
 
-    ctx.translate(x + sz / 2, y + sz - 2);
-    ctx.rotate(sway);
-    ctx.translate(-(x + sz / 2), -(y + sz - 2));
+      ctx.translate(x + sz / 2, y + sz - 2);
+      ctx.rotate(sway);
+      ctx.translate(-(x + sz / 2), -(y + sz - 2));
+    }
 
     // Ground contact shadow (Directional 120° cast penumbra + core ambient occlusion)
     ctx.fillStyle = 'rgba(6, 78, 59, 0.22)';
@@ -6260,8 +7165,7 @@ export class MapManager {
     // Authentic Fan-like Japanese Bamboo Leaf Sprigs (Sasaha: 3 radiating lanceolate leaves per node)
     const drawLeafCluster = (lx: number, ly: number, baseAngle: number, scale = 1.0) => {
       ctx.save();
-      // Natural leaf node flutter desynchronized along the stalk
-      const leafFlutter = Math.sin(time * 2.6 + lx * 0.14 + ly * 0.1 + baseAngle) * 0.08;
+      const leafFlutter = this.isBakingScenerySprite ? 0 : Math.sin(time * 2.6 + lx * 0.14 + ly * 0.1 + baseAngle) * 0.08;
       ctx.translate(lx, ly);
       ctx.rotate(baseAngle + leafFlutter);
       ctx.scale(scale, scale);
@@ -10782,14 +11686,16 @@ export class MapManager {
     ctx.save();
     const cx = x + sz / 2;
     const variant = seed % 3;
-    const time = Date.now() / 1500;
-    const breezeBase = Math.sin(time * 0.85 + x * 0.03 + y * 0.015 + seed * 1.3) * 0.026;
-    const breezeGust = Math.sin(time * 1.8 + x * 0.06 + seed * 0.5) * 0.008;
-    const sway = breezeBase + breezeGust;
+    const time = this.isBakingScenerySprite ? 0 : Date.now() / 1500;
+    if (!this.isBakingScenerySprite) {
+      const breezeBase = Math.sin(time * 0.85 + x * 0.03 + y * 0.015 + seed * 1.3) * 0.026;
+      const breezeGust = Math.sin(time * 1.8 + x * 0.06 + seed * 0.5) * 0.008;
+      const sway = breezeBase + breezeGust;
 
-    ctx.translate(cx, y + sz - 4);
-    ctx.rotate(sway);
-    ctx.translate(-cx, -(y + sz - 4));
+      ctx.translate(cx, y + sz - 4);
+      ctx.rotate(sway);
+      ctx.translate(-cx, -(y + sz - 4));
+    }
 
     // Ground contact shadow offset down-right towards 120° light
     ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
@@ -14232,30 +15138,34 @@ export class MapManager {
     ctx.restore();
   }
 
-  // Cascading Waterfall with Silky Ribbons, Fast Filaments, Plunge Ripples & Soft Base Mist
+  // Cascading Waterfall with Silky Ribbons, Fast Filaments, Plunge Ripples & Cached Base Gradient/Mist
   private desenharCachoeira(ctx: CanvasRenderingContext2D, x: number, y: number, sz: number): void {
     ctx.save();
     const time = Date.now() / 240;
 
-    // 1. Rock gorge shadows framing the falls on left and right with natural wet stone facets
-    const grad = ctx.createLinearGradient(x, y, x + sz, y);
-    grad.addColorStop(0, '#022c44');       // Deep shadowed left gorge
-    grad.addColorStop(0.15, '#0369a1');
-    grad.addColorStop(0.38, '#7dd3fc');    // Sunlit water crest ribbon (120° light vector)
-    grad.addColorStop(0.68, '#0284c7');    // Azure torrent core
-    grad.addColorStop(0.9, '#035380');
-    grad.addColorStop(1, '#011c2e');       // Deep right gorge shadow
-    ctx.fillStyle = grad;
-    ctx.fillRect(x, y, sz, sz);
-
-    // Lateral rock cliff facets
-    ctx.fillStyle = 'rgba(8, 20, 36, 0.55)';
-    ctx.fillRect(x, y, 4, sz);
-    ctx.fillRect(x + sz - 4, y, 4, sz);
-
-    // Wet rock highlight on left lip (120° light vector)
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
-    ctx.fillRect(x + 4, y, 1.5, sz);
+    // 1. Rock gorge shadows + water core cached (zero per-frame linearGradient)
+    const baseKey = `wf_base_${sz}`;
+    let baseCanvas = this.cornerGlowCache.get(baseKey);
+    if (!baseCanvas) {
+      const { canvas, ctx: bCtx } = this.createScratchCanvas(sz, sz);
+      const grad = bCtx.createLinearGradient(0, 0, sz, 0);
+      grad.addColorStop(0, '#022c44');
+      grad.addColorStop(0.15, '#0369a1');
+      grad.addColorStop(0.38, '#7dd3fc');
+      grad.addColorStop(0.68, '#0284c7');
+      grad.addColorStop(0.9, '#035380');
+      grad.addColorStop(1, '#011c2e');
+      bCtx.fillStyle = grad;
+      bCtx.fillRect(0, 0, sz, sz);
+      bCtx.fillStyle = 'rgba(8, 20, 36, 0.55)';
+      bCtx.fillRect(0, 0, 4, sz);
+      bCtx.fillRect(sz - 4, 0, 4, sz);
+      bCtx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+      bCtx.fillRect(4, 0, 1.5, sz);
+      baseCanvas = canvas;
+      this.cornerGlowCache.set(baseKey, baseCanvas);
+    }
+    ctx.drawImage(baseCanvas as CanvasImageSource, x, y);
 
     // 2. Silky flowing water ribbons with speed variation
     const ribbons = [
@@ -14274,7 +15184,6 @@ export class MapManager {
       ctx.roundRect(rx - rb.width / 2, y + ry, rb.width, 10, 3);
       ctx.fill();
 
-      // Top sunlit edge on falling water clump
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(rx - rb.width / 2 + 1, y + ry, rb.width - 2, 1.5);
     }
@@ -14292,7 +15201,6 @@ export class MapManager {
       ctx.stroke();
     }
 
-    // Secondary bright white filament streaks
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
     ctx.lineWidth = 1.2;
     for (let i = 0; i < 4; i++) {
@@ -14307,7 +15215,6 @@ export class MapManager {
     // 4. Concentric impact ripples in the plunge pool
     const poolY = y + sz - 3;
     const poolCenterX = x + sz / 2;
-    ctx.strokeStyle = 'rgba(186, 230, 253, 0.5)';
     ctx.lineWidth = 1.2;
     for (let r = 0; r < 3; r++) {
       const ripPhase = ((time * 1.5 + r * 0.8) % 2.5);
@@ -14320,16 +15227,26 @@ export class MapManager {
       ctx.stroke();
     }
 
-    // 5. Soft ambient mist pillows ("névoa leve na base") & micro-droplets
-    // Layer 1: Broad diffuse mist glow
-    const mistGrad = ctx.createRadialGradient(poolCenterX, poolY, 4, poolCenterX, poolY, sz * 0.52);
-    mistGrad.addColorStop(0, 'rgba(224, 242, 254, 0.45)');
-    mistGrad.addColorStop(0.5, 'rgba(186, 230, 253, 0.25)');
-    mistGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = mistGrad;
-    ctx.beginPath();
-    ctx.ellipse(poolCenterX, poolY, sz * 0.52, 9, 0, 0, Math.PI * 2);
-    ctx.fill();
+    // 5. Soft ambient mist pillows (Cached radial mist sprite)
+    if (!this.waterfallMistCache) {
+      const mw = Math.max(48, Math.ceil(sz * 1.2));
+      const mh = 22;
+      const { canvas, ctx: mCtx } = this.createScratchCanvas(mw, mh);
+      const mistGrad = mCtx.createRadialGradient(mw / 2, mh / 2, 4, mw / 2, mh / 2, sz * 0.52);
+      mistGrad.addColorStop(0, 'rgba(224, 242, 254, 0.45)');
+      mistGrad.addColorStop(0.5, 'rgba(186, 230, 253, 0.25)');
+      mistGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      mCtx.fillStyle = mistGrad;
+      mCtx.beginPath();
+      mCtx.ellipse(mw / 2, mh / 2, sz * 0.52, 9, 0, 0, Math.PI * 2);
+      mCtx.fill();
+      this.waterfallMistCache = canvas;
+    }
+    ctx.drawImage(
+      this.waterfallMistCache as CanvasImageSource,
+      Math.round(poolCenterX - this.waterfallMistCache.width / 2),
+      Math.round(poolY - this.waterfallMistCache.height / 2)
+    );
 
     // Layer 2: Billowing soft cloudlets
     for (let m = 0; m < 3; m++) {

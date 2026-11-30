@@ -24,6 +24,7 @@ interface VictoryScreenProps {
   defeatedChampions: BiomeType[];
   potionsCount: number;
   onRestart: () => void;
+  onContinueExploring?: () => void;
 }
 
 interface ChampionMedalInfo {
@@ -67,9 +68,9 @@ const ALL_CHAMPIONS: ChampionMedalInfo[] = [
   {
     biome: 'PALACIO_AGUA',
     name: 'Pergaminho da Maré Real',
-    sport: 'Nado Real',
+    sport: 'Natação Artística',
     champion: 'Otohime',
-    desc: 'Divisão de barras e energia aquática',
+    desc: 'Decimais, % e ritmo da Lótus Dourada',
     accentColor: '#06b6d4',
     badgeBg: 'from-cyan-950 to-stone-900',
   },
@@ -83,22 +84,22 @@ const ALL_CHAMPIONS: ChampionMedalInfo[] = [
     badgeBg: 'from-purple-950 to-stone-900',
   },
   {
-    biome: 'DESERTO',
-    name: 'Pergaminho da Resistência',
-    sport: 'Maratona',
-    champion: 'Kijimuna',
-    desc: 'Frações de percurso do oásis',
-    accentColor: '#f59e0b',
-    badgeBg: 'from-amber-950 to-stone-900',
-  },
-  {
     biome: 'LAVA',
-    name: 'Pergaminho Supremo do Magma',
-    sport: 'Rugby Vulcânico do Magma',
-    champion: 'Oni Supremo',
-    desc: 'Derrotou o lendário Oni Supremo!',
+    name: 'Pergaminho do Magma',
+    sport: 'Rugby Vulcânico',
+    champion: 'Irmãos Oni',
+    desc: 'Multiplicação e divisão na arena de magma',
     accentColor: '#ef4444',
     badgeBg: 'from-red-950 via-rose-950 to-stone-900',
+  },
+  {
+    biome: 'DESERTO',
+    name: 'Pergaminho da Resistência',
+    sport: 'Maratona Final dos Kijimuna',
+    champion: 'Kijimuna',
+    desc: 'Venceu os 42 km da Costa Tropical!',
+    accentColor: '#f59e0b',
+    badgeBg: 'from-amber-950 to-stone-900',
   },
 ];
 
@@ -107,6 +108,7 @@ export const VictoryScreen: React.FC<VictoryScreenProps> = ({
   defeatedChampions,
   potionsCount,
   onRestart,
+  onContinueExploring,
 }) => {
   // Score formula connected directly to real game progression
   const championScore = player.cristais * 100 + Math.max(0, player.level - 1) * 50;
@@ -119,12 +121,16 @@ export const VictoryScreen: React.FC<VictoryScreenProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault();
-        onRestart();
+        if (onContinueExploring) {
+          onContinueExploring();
+        } else {
+          onRestart();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onRestart]);
+  }, [onRestart, onContinueExploring]);
 
   // Subtle floating celebratory sakura petals
   const petals = useMemo(() => {
@@ -569,41 +575,60 @@ export const VictoryScreen: React.FC<VictoryScreenProps> = ({
               </div>
             ))}
 
-            {/* 7th Supreme Final Champion Seal: Oni Supremo */}
-            <div className="col-span-2 flex items-center gap-3 p-2.5 bg-gradient-to-r from-red-950/95 via-[#25120a] to-amber-950/95 rounded-xl border-2 border-amber-400 shadow-[0_0_20px_rgba(239,68,68,0.3)] relative overflow-hidden group">
-              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-red-600 via-amber-600 to-amber-400 border-2 border-amber-300 flex items-center justify-center shrink-0 shadow-lg animate-pulse">
+            {/* 7th Supreme Final Champion Seal: Maratona Final dos Kijimuna */}
+            <div className="col-span-2 flex items-center gap-3 p-2.5 bg-gradient-to-r from-amber-950/95 via-[#25180a] to-emerald-950/95 rounded-xl border-2 border-amber-400 shadow-[0_0_20px_rgba(245,158,11,0.3)] relative overflow-hidden group">
+              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-amber-500 via-yellow-400 to-emerald-400 border-2 border-amber-200 flex items-center justify-center shrink-0 shadow-lg animate-pulse">
                 <TrophyChaliceIcon size={20} className="text-amber-950" />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="font-display text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-yellow-200 to-amber-400 text-xs sm:text-[13px] tracking-wide flex items-center gap-2">
-                  <span>Rugby Vulcânico do Magma</span>
-                  <span className="px-1.5 py-0.2 rounded-sm text-[8px] font-mono font-bold tracking-wider text-amber-200 border border-amber-400/80 bg-red-950/70">
-                    CHEFE SUPREMO
+                <div className="font-display text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-yellow-200 to-emerald-300 text-xs sm:text-[13px] tracking-wide flex items-center gap-2">
+                  <span>Maratona Final dos Kijimuna</span>
+                  <span className="px-1.5 py-0.2 rounded-sm text-[8px] font-mono font-bold tracking-wider text-amber-200 border border-amber-400/80 bg-amber-950/70">
+                    7º SELO SUPREMO
                   </span>
                 </div>
                 <div className="text-amber-200/90 text-[9px] sm:text-[10px] font-dialogue truncate">
-                  Derrotou o lendário Oni Supremo! A ilha inteira celebra sua maestria!
+                  Cruzou os 42 km da Costa Tropical e conquistou o Pergaminho da Resistência!
                 </div>
               </div>
             </div>
           </div>
         </motion.div>
 
-        {/* 6. PRIMARY RESTART BUTTON & CONTINUITY */}
+        {/* 6. PRIMARY FREE ROAM / CEREMONY & RESTART ACTIONS */}
         <motion.div
           initial={{ y: 15, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ delay: 0.45, duration: 0.4 }}
-          className="flex flex-col items-center gap-2 mt-1 sm:mt-2 w-full"
+          className="flex flex-col items-center gap-2.5 mt-1 sm:mt-2 w-full"
         >
-          <button
-            onClick={onRestart}
-            className="game-btn-gold px-8 sm:px-12 py-3.5 text-stone-950 font-display text-xs sm:text-sm md:text-base rounded-2xl cursor-pointer shadow-[0_12px_36px_rgba(245,158,11,0.5)] inline-flex items-center justify-center gap-2.5 tracking-wider sacred-glow active:scale-98 transition-transform"
-          >
-            <RestartGongIcon size={18} className="shrink-0" />
-            <span>JOGAR UMA NOVA AVENTURA</span>
-            <span className="game-keycap text-[9px] px-1.5 py-0.5 ml-1">ESPAÇO</span>
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            {onContinueExploring && (
+              <button
+                onClick={onContinueExploring}
+                className="game-btn-gold px-6 sm:px-9 py-3.5 text-stone-950 font-display text-xs sm:text-sm md:text-base rounded-2xl cursor-pointer shadow-[0_12px_36px_rgba(245,158,11,0.5)] inline-flex items-center justify-center gap-2 tracking-wider sacred-glow active:scale-98 transition-transform"
+              >
+                <SacredScrollIcon size={18} className="shrink-0" />
+                <span>SANTUÁRIO & EXPLORAÇÃO LIVRE</span>
+                <span className="game-keycap text-[9px] px-1.5 py-0.5 ml-1">ESPAÇO</span>
+              </button>
+            )}
+
+            <button
+              onClick={onRestart}
+              className={`${
+                onContinueExploring
+                  ? 'px-5 sm:px-7 py-3.5 bg-stone-900/95 hover:bg-stone-800 text-amber-200 border-2 border-amber-500/80 font-display text-xs sm:text-sm rounded-2xl'
+                  : 'game-btn-gold px-8 sm:px-12 py-3.5 text-stone-950 font-display text-xs sm:text-sm md:text-base rounded-2xl shadow-[0_12px_36px_rgba(245,158,11,0.5)] sacred-glow'
+              } cursor-pointer inline-flex items-center justify-center gap-2 tracking-wider active:scale-98 transition-transform`}
+            >
+              <RestartGongIcon size={17} className="shrink-0" />
+              <span>{onContinueExploring ? 'VOLTAR AO MENU' : 'JOGAR UMA NOVA AVENTURA'}</span>
+              {!onContinueExploring && (
+                <span className="game-keycap text-[9px] px-1.5 py-0.5 ml-1">ESPAÇO</span>
+              )}
+            </button>
+          </div>
 
           <div className="text-[9.5px] sm:text-[10.5px] text-amber-200/70 font-dialogue font-medium">
             Gato Fração • Edição Oficial dos Campeões da Ilha

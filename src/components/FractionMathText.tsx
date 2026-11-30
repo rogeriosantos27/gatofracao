@@ -171,13 +171,38 @@ export const FractionMathText: React.FC<{
 }) => {
   if (!text) return null;
 
-  // Regex to match fractions like "12/18" or "1/2" (digits/digits)
-  const fractionRegex = /(\b\d+\/\d+\b)/g;
+  // Regex to match mixed numbers like "2 3/5" or simple fractions like "12/18"
+  const fractionRegex = /(\b\d+\s+\d+\/\d+\b|\b\d+\/\d+\b)/g;
   const parts = text.split(fractionRegex);
 
   return (
     <span className={`inline leading-relaxed ${className}`}>
       {parts.map((part, index) => {
+        const mixedMatch = part.match(/^(\d+)\s+(\d+)\/(\d+)$/);
+        if (mixedMatch) {
+          const [, whole, num, den] = mixedMatch;
+          return (
+            <span
+              key={index}
+              className={`inline-flex items-center align-middle gap-1 ${
+                highlightFractions
+                  ? 'bg-amber-50/95 border border-amber-600/35 px-1.5 py-0.5 rounded-md shadow-2xs mx-0.5'
+                  : 'mx-0.5'
+              }`}
+            >
+              <span className={`font-black font-display tabular-nums ${fractionClassName}`}>
+                {whole}
+              </span>
+              <FractionDisplay
+                numerator={num}
+                denominator={den}
+                size={size}
+                className={`${fractionClassName} mx-0`}
+              />
+            </span>
+          );
+        }
+
         if (/^\d+\/\d+$/.test(part)) {
           const [num, den] = part.split('/');
           return (
@@ -208,13 +233,25 @@ export const FractionMathText: React.FC<{
 
 /**
  * Formats a button answer alternative:
- * Checks if the string is a pure fraction like "3/4" or contains an operation.
+ * Checks if the string is a mixed number, pure fraction like "3/4", or contains an operation.
  */
 export const AlternativeMathLabel: React.FC<{
   content: string;
   size?: 'sm' | 'md' | 'lg';
 }> = ({ content, size = 'md' }) => {
   const trimmed = content.trim();
+
+  // Mixed number like "1 1/4" or "2 1/3"
+  const mixedMatch = trimmed.match(/^(\d+)\s+(\d+)\/(\d+)$/);
+  if (mixedMatch) {
+    const [, whole, num, den] = mixedMatch;
+    return (
+      <span className="inline-flex items-center gap-1 justify-center tabular-nums">
+        <span className="text-lg sm:text-xl font-black font-display leading-none">{whole}</span>
+        <FractionDisplay numerator={num} denominator={den} variant="choice" className="px-1" />
+      </span>
+    );
+  }
 
   // If it's a simple fraction like "3/4" or "2/3"
   if (/^\d+\/\d+$/.test(trimmed)) {

@@ -93,11 +93,12 @@ interface MinijogoScreenProps {
   npc: NPC;
   biome: BiomeType;
   playerLevel: number;
-  onVictory: () => void;
+  onVictory: (options?: { stayOnIsland?: boolean; flawless?: boolean }) => void;
   onDefeat: (damageTaken: number) => void;
   onClose: () => void;
   onCreateExplosion: (x: number, y: number, color: string) => void;
   onShakeScreen: (duration: number, force: number) => void;
+  onFractionSolved?: () => void;
 }
 
 interface ExplanationData {
@@ -340,6 +341,7 @@ export const MinijogoScreen: React.FC<MinijogoScreenProps> = ({
   onClose,
   onCreateExplosion,
   onShakeScreen,
+  onFractionSolved,
 }) => {
   const [showingExplanation, setShowingExplanation] = useState(true);
   const [showMatchVictory, setShowMatchVictory] = useState(false);
@@ -399,7 +401,7 @@ export const MinijogoScreen: React.FC<MinijogoScreenProps> = ({
         if (e.key === ' ' || e.key === 'Enter') {
           e.preventDefault();
           Som.click();
-          onVictory();
+          onVictory({ flawless: combo >= 3 });
         }
         return;
       }
@@ -435,7 +437,7 @@ export const MinijogoScreen: React.FC<MinijogoScreenProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showingExplanation, showMatchVictory, feedback, question, onClose, onVictory]);
+  }, [showingExplanation, showMatchVictory, feedback, question, combo, onClose, onVictory]);
 
   // Generate question
   const generateQuestion = (): void => {
@@ -497,6 +499,7 @@ export const MinijogoScreen: React.FC<MinijogoScreenProps> = ({
     Som.ataqueAcerto();
     onShakeScreen(0.3, 8);
     setCombo((prev) => prev + 1);
+    onFractionSolved?.();
 
     onCreateExplosion(400, 180, '#10b981');
     onCreateExplosion(380, 160, '#facc15');
@@ -1503,7 +1506,7 @@ export const MinijogoScreen: React.FC<MinijogoScreenProps> = ({
                 type="button"
                 onClick={() => {
                   Som.click();
-                  onVictory();
+                  onVictory({ flawless: combo >= 3 });
                 }}
                 className="w-full game-btn-gold py-3 px-4 rounded-xl text-stone-950 font-display text-xs sm:text-sm cursor-pointer shadow-lg flex items-center justify-center gap-2 tracking-wider sacred-glow active:scale-98 transition-transform"
               >

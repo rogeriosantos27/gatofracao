@@ -67,8 +67,13 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
               </div>
 
               <div className="flex items-center justify-between gap-2 bg-[#1c120e] p-2.5 rounded-xl border border-amber-900/60 shadow-inner">
-                <span className="text-amber-200">Falar com Campeões e disputar desafios:</span>
-                <span className="game-keycap text-[8px] px-1.5 py-0.5 shrink-0">ESPAÇO / [A]</span>
+                <span className="text-amber-200">Corrida rápida (Dash Ninja) com rastro e impulso:</span>
+                <span className="game-keycap text-[8px] px-1.5 py-0.5 shrink-0">SHIFT</span>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 bg-[#1c120e] p-2.5 rounded-xl border border-amber-900/60 shadow-inner">
+                <span className="text-amber-200">Falar com personagens, ler placas e avançar diálogos:</span>
+                <span className="game-keycap text-[8px] px-1.5 py-0.5 shrink-0">ESPAÇO / E / [A]</span>
               </div>
 
               <div className="flex items-center justify-between gap-2 bg-[#1c120e] p-2.5 rounded-xl border border-amber-900/60 shadow-inner">
@@ -95,7 +100,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
               <div className="border-t border-amber-900/70 pt-2.5 text-[10px] sm:text-[11px] text-amber-300 font-dialogue leading-snug flex items-start gap-1.5">
                 <LanternLightIcon size={15} className="text-amber-400 shrink-0 mt-0.5" />
                 <span>
-                  <strong className="text-amber-200">Segredo da Ilha:</strong> Abra os baús dourados para encontrar mais poções! É necessário conquistar os 6 primeiros pergaminhos nas províncias sagradas para desatar a barreira vulcânica do Oni Supremo!
+                  <strong className="text-amber-200">Segredo da Ilha:</strong> Abra os baús dourados para encontrar mais poções! Desafie os 7 Campeões nas províncias sagradas — incluindo os Irmãos Oni no Campo de Lava!
                 </span>
               </div>
             </div>

@@ -1056,3 +1056,62 @@ export const TreasureChestIcon: React.FC<IconProps & { open?: boolean }> = ({
     </svg>
   );
 };
+
+/**
+ * 29. SETTINGS BRASS GEAR ICON
+ * Handcrafted mechanical brass gear for audio, accessibility, and profile settings.
+ */
+export const SettingsGearIcon: React.FC<IconProps> = ({ size = 16, className = '' }) => {
+  const s = typeof size === 'number' ? `${size}px` : size;
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={s}
+      height={s}
+      className={`shrink-0 ${className}`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path
+        d="M12 15.5 A3.5 3.5 0 1 0 12 8.5 A3.5 3.5 0 1 0 12 15.5 Z"
+        fill="#fbbf24"
+        fillOpacity="0.25"
+        stroke="currentColor"
+      />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+    </svg>
+  );
+};
+
+/**
+ * 30. FRACTION LAB ALCHEMICAL BEAKER ICON
+ * 16-bit glass beaker with graduated fraction scale marks.
+ */
+export const FractionLabIcon: React.FC<IconProps> = ({ size = 16, className = '' }) => {
+  const s = typeof size === 'number' ? `${size}px` : size;
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={s}
+      height={s}
+      className={`shrink-0 ${className}`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M9 3h6" stroke="currentColor" />
+      <path d="M10 3v5.5L5.2 17.4A2 2 0 0 0 7 20.5h10a2 2 0 0 0 1.8-3.1L14 8.5V3" fill="#0f172a" fillOpacity="0.25" stroke="currentColor" />
+      <path d="M7.2 14.5h9.6l1.4 2.7A1.2 1.2 0 0 1 17.1 19H6.9a1.2 1.2 0 0 1-1.1-1.8l1.4-2.7Z" fill="#14b8a6" stroke="none" />
+      <line x1="9.5" y1="12" x2="12" y2="12" stroke="#fde047" strokeWidth="1.5" />
+      <circle cx="11" cy="16.5" r="1" fill="#fef08a" stroke="none" />
+      <circle cx="14" cy="15.5" r="0.8" fill="#fef08a" stroke="none" />
+    </svg>
+  );
+};
+
+

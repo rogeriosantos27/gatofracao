@@ -55,11 +55,11 @@ export const OrientationBanner: React.FC<OrientationBannerProps> = ({
             </div>
 
             {/* Action to dismiss & play in portrait */}
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setDismissed(true)}
-                className="game-btn-stone px-2 py-1 rounded-lg text-[8.5px] font-display text-amber-300 border border-amber-600/70 hover:border-amber-400 active:scale-95"
+                className="game-btn-stone min-h-[40px] px-2.5 py-1.5 rounded-lg text-[8.5px] font-display text-amber-300 border border-amber-600/70 hover:border-amber-400 active:scale-95"
                 title="Continuar jogando em modo vertical"
               >
                 JOGAR EM PÉ
@@ -67,10 +67,11 @@ export const OrientationBanner: React.FC<OrientationBannerProps> = ({
               <button
                 type="button"
                 onClick={() => setDismissed(true)}
-                className="w-6 h-6 rounded-lg bg-stone-900/80 hover:bg-stone-800 border border-amber-800/80 flex items-center justify-center text-rose-300"
+                className="min-w-[44px] min-h-[44px] rounded-lg bg-stone-900/80 hover:bg-stone-800 border border-amber-800/80 flex items-center justify-center text-rose-300"
                 title="Fechar aviso"
+                aria-label="Fechar aviso de orientação"
               >
-                <CloseCrossIcon size={9} />
+                <CloseCrossIcon size={11} />
               </button>
             </div>
           </div>

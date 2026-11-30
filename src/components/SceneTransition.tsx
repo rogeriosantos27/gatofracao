@@ -5,7 +5,7 @@
 
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { LuckyPawIcon, GoldenSparkleIcon, SwordsClashIcon, ToriiGateIcon, SportScrollIcon } from './GameIcons';
+import { LuckyPawIcon, GoldenSparkleIcon, SwordsClashIcon, ToriiGateIcon, CompassRoseIcon } from './GameIcons';
 
 export interface TransitionBannerInfo {
   title?: string;
@@ -18,11 +18,67 @@ export interface TransitionBannerInfo {
 interface SceneTransitionProps {
   phase: 'idle' | 'in' | 'swap' | 'out';
   bannerInfo?: TransitionBannerInfo | null;
+  variant?: 'byobu' | 'iris';
+  reducedMotion?: boolean;
 }
 
-export const SceneTransition: React.FC<SceneTransitionProps> = ({ phase, bannerInfo }) => {
+export const SceneTransition: React.FC<SceneTransitionProps> = ({
+  phase,
+  bannerInfo,
+  variant = 'byobu',
+  reducedMotion = false,
+}) => {
   const isVisible = phase !== 'idle';
   const isClosed = phase === 'in' || phase === 'swap';
+  const quickDur = reducedMotion ? 0.01 : 0.24;
+  const irisDur = reducedMotion ? 0.01 : 0.28;
+  const byobuDur = reducedMotion ? 0.01 : 0.32;
+
+  if (variant === 'iris') {
+    return (
+      <AnimatePresence>
+        {isVisible && (
+          <div
+            className="fixed inset-0 z-50 pointer-events-none select-none overflow-hidden flex items-center justify-center"
+            style={{ touchAction: 'none' }}
+          >
+            {/* Fade + Íris Radial 16-bits */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: isClosed ? 1 : 0 }}
+              transition={{ duration: quickDur, ease: [0.16, 1, 0.3, 1] }}
+              className="absolute inset-0 bg-[#0b0f19]"
+            />
+            <motion.div
+              initial={{ scale: reducedMotion ? 1 : 2.2, opacity: 0 }}
+              animate={{
+                scale: reducedMotion ? 1 : isClosed ? 1 : 2.4,
+                opacity: isClosed ? 1 : 0,
+              }}
+              transition={{ duration: irisDur, ease: [0.16, 1, 0.3, 1] }}
+              className="relative w-[135vmax] h-[135vmax] rounded-full border-[18px] border-amber-500/80 bg-[radial-gradient(circle_at_center,rgba(15,23,42,0.88)_0%,rgba(9,13,22,0.98)_46%,#05070e_72%)] flex items-center justify-center"
+            >
+              <div className="flex flex-col items-center justify-center gap-2 text-center px-4">
+                <div className="w-16 h-16 rounded-full bg-amber-950/90 border-2 border-amber-400 flex items-center justify-center shadow-[0_0_24px_rgba(250,204,21,0.55)]">
+                  <CompassRoseIcon size={32} className="text-amber-300" />
+                </div>
+                {bannerInfo?.title && (
+                  <div className="font-pixel text-[10px] sm:text-xs text-amber-200 tracking-widest uppercase">
+                    {bannerInfo.title}
+                  </div>
+                )}
+                {bannerInfo?.subtitle && (
+                  <div className="font-dialogue text-xs text-amber-300/85">
+                    {bannerInfo.subtitle}
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    );
+  }
 
   return (
     <AnimatePresence>
@@ -36,7 +92,7 @@ export const SceneTransition: React.FC<SceneTransitionProps> = ({ phase, bannerI
             initial={{ x: '-100%' }}
             animate={{ x: isClosed ? '0%' : '-100%' }}
             transition={{
-              duration: 0.32,
+              duration: byobuDur,
               ease: [0.16, 1, 0.3, 1],
             }}
             className="absolute top-0 bottom-0 left-0 w-1/2 bg-gradient-to-br from-amber-500 via-amber-600 to-amber-700 border-r-4 border-stone-950 shadow-[10px_0_30px_rgba(0,0,0,0.85)] overflow-hidden"
@@ -68,7 +124,7 @@ export const SceneTransition: React.FC<SceneTransitionProps> = ({ phase, bannerI
             initial={{ x: '100%' }}
             animate={{ x: isClosed ? '0%' : '100%' }}
             transition={{
-              duration: 0.32,
+              duration: byobuDur,
               ease: [0.16, 1, 0.3, 1],
             }}
             className="absolute top-0 bottom-0 right-0 w-1/2 bg-gradient-to-bl from-amber-500 via-amber-600 to-amber-700 border-l-4 border-stone-950 shadow-[-10px_0_30px_rgba(0,0,0,0.85)] overflow-hidden"
@@ -97,13 +153,13 @@ export const SceneTransition: React.FC<SceneTransitionProps> = ({ phase, bannerI
 
           {/* CENTRAL IMPERIAL SEAL & CONTEXTUAL CEREMONIAL BANNER */}
           <motion.div
-            initial={{ scale: 0.85, opacity: 0 }}
+            initial={{ scale: reducedMotion ? 1 : 0.85, opacity: 0 }}
             animate={{
-              scale: isClosed ? 1 : 0.85,
+              scale: isClosed ? 1 : reducedMotion ? 1 : 0.85,
               opacity: isClosed ? 1 : 0,
             }}
             transition={{
-              duration: 0.22,
+              duration: quickDur,
               ease: [0.16, 1, 0.3, 1],
             }}
             className="relative z-10 flex flex-col items-center justify-center p-4 max-w-sm sm:max-w-md mx-auto"
@@ -153,7 +209,11 @@ export const SceneTransition: React.FC<SceneTransitionProps> = ({ phase, bannerI
               <div className="flex flex-col items-center justify-center">
                 <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-gradient-to-b from-stone-950 via-rose-950 to-stone-900 border-3 border-amber-400 shadow-[0_16px_50px_rgba(0,0,0,0.95)] flex items-center justify-center relative overflow-hidden">
                   {/* Subtle spinning rays */}
-                  <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(251,191,36,0.3),transparent_70%)] animate-pulse" />
+                  <div
+                    className={`absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(251,191,36,0.3),transparent_70%)] ${
+                      reducedMotion ? '' : 'animate-pulse'
+                    }`}
+                  />
                   <div className="w-14 h-14 rounded-full border border-amber-300/80 border-dashed flex items-center justify-center">
                     <LuckyPawIcon size={34} className="text-amber-300 drop-shadow-[0_0_12px_rgba(251,191,36,0.8)]" />
                   </div>

@@ -4,7 +4,7 @@
  */
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { Player, NPC, Chest, BiomeType } from '../types';
+import { Player, NPC, Chest, BiomeType, BiomeZone, TileType } from '../types';
 import { MapManager } from '../map';
 import { Som } from '../sound';
 import {
@@ -23,10 +23,15 @@ import {
 
 interface MiniMapProps {
   player: Player;
+  playerPosRef?: React.MutableRefObject<{ x: number; y: number }>;
   npcs: NPC[];
   chests: Chest[];
   mapManager: MapManager;
   defeatedChampions?: BiomeType[];
+  isPaused?: boolean;
+  freeRoamUnlocked?: boolean;
+  onFastTravel?: (biome: BiomeType) => void;
+  onOpenWorldMap?: () => void;
 }
 
 interface ChampionMeta {
@@ -49,8 +54,8 @@ const CHAMPION_DETAILS: ChampionMeta[] = [
     sport: 'Tênis de Mesa',
     mathSkill: 'Simplificação de Frações',
     regionName: 'Bosque Sagrado de Bambu',
-    gridX: 30,
-    gridY: 6,
+    gridX: 22,
+    gridY: 22,
     color: '#15803d',
   },
   {
@@ -60,8 +65,8 @@ const CHAMPION_DETAILS: ChampionMeta[] = [
     sport: 'Escalada no Gelo',
     mathSkill: 'Frações Complementares e Medidas',
     regionName: 'Monte de Neve Eterno',
-    gridX: 8,
-    gridY: 6,
+    gridX: 60,
+    gridY: 16,
     color: '#0284c7',
   },
   {
@@ -71,19 +76,19 @@ const CHAMPION_DETAILS: ChampionMeta[] = [
     sport: 'Tiro com Arco',
     mathSkill: 'Fração de Fração (Partes da Parte)',
     regionName: 'Lago de Lótus Sereno',
-    gridX: 50,
-    gridY: 6,
+    gridX: 22,
+    gridY: 67,
     color: '#0d9488',
   },
   {
     biome: 'PALACIO_AGUA',
     title: 'Rainha das Águas',
     name: 'Otohime',
-    sport: 'Nado Sincronizado',
-    mathSkill: 'Pintura de Barras e Partes Iguais',
-    regionName: 'Palácio de Água Cristalina',
-    gridX: 8,
-    gridY: 22,
+    sport: 'Natação Artística',
+    mathSkill: 'Frações Decimais, % e Ordem Crescente',
+    regionName: 'Palácio Subaquático',
+    gridX: 100,
+    gridY: 80,
     color: '#3b82f6',
   },
   {
@@ -93,8 +98,8 @@ const CHAMPION_DETAILS: ChampionMeta[] = [
     sport: 'Manobras de Skate',
     mathSkill: 'Ângulos e Giros Fracionários',
     regionName: 'Cidade do Skate Neon',
-    gridX: 51,
-    gridY: 22,
+    gridX: 97,
+    gridY: 58,
     color: '#7c3aed',
   },
   {
@@ -103,33 +108,39 @@ const CHAMPION_DETAILS: ChampionMeta[] = [
     name: 'Kijimuna',
     sport: 'Maratona e Saltos',
     mathSkill: 'Soma com Denominadores Iguais',
-    regionName: 'Deserto das Dunas Douradas',
-    gridX: 12,
-    gridY: 37,
+    regionName: 'Praia Tropical do Sul',
+    gridX: 64,
+    gridY: 81,
     color: '#f59e0b',
   },
   {
     biome: 'LAVA',
-    title: 'Campeão Supremo',
-    name: 'Oni Supremo',
+    title: 'Dupla do Magma',
+    name: 'Irmãos Oni',
     sport: 'Rugby Vulcânico',
-    mathSkill: 'O Grande Desafio Final de Frações',
+    mathSkill: 'Multiplicação e Divisão de Frações',
     regionName: 'Cratera Vulcânica de Magma',
-    gridX: 45,
-    gridY: 37,
+    gridX: 97,
+    gridY: 20,
     color: '#b91c1c',
   },
 ];
 
-export const MiniMap: React.FC<MiniMapProps> = ({
+export const MiniMap: React.FC<MiniMapProps> = React.memo(({
   player,
+  playerPosRef,
   npcs,
   chests,
   mapManager,
   defeatedChampions = [],
+  isPaused = false,
+  freeRoamUnlocked = false,
+  onFastTravel,
+  onOpenWorldMap,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const modalCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const baseMapCacheRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
   const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
   const [collapsed, setCollapsed] = useState(false);
   const [showFullMap, setShowFullMap] = useState(false);
@@ -147,13 +158,20 @@ export const MiniMap: React.FC<MiniMapProps> = ({
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Listen to 'M' key to toggle expanded expedition map
+  const handleOpenExpandedMap = useCallback(() => {
+    if (onOpenWorldMap) {
+      onOpenWorldMap();
+    } else {
+      Som.click();
+      setShowFullMap(true);
+    }
+  }, [onOpenWorldMap]);
+
+  // Listen to Escape when legacy fallback modal is open (M is handled globally by App for WorldMapOverlay)
   useEffect(() => {
+    if (!showFullMap) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'm' || e.key === 'M') {
-        Som.click();
-        setShowFullMap((prev) => !prev);
-      } else if (e.key === 'Escape' && showFullMap) {
+      if (e.key === 'Escape') {
         setShowFullMap(false);
       }
     };
@@ -168,7 +186,182 @@ export const MiniMap: React.FC<MiniMapProps> = ({
   const hudMapWidth = isExtraSmall ? 102 : isSmallScreen ? 116 : isTablet ? 138 : 160;
   const hudMapHeight = isExtraSmall ? 76 : isSmallScreen ? 87 : isTablet ? 104 : 120;
 
-  // Master Island Cartography Drawing Routine
+  // Build and cache static 120x90 base island cartography (zero per-frame tile loop)
+  const getStaticBaseMap = useCallback(
+    (w: number, h: number, isModal: boolean): HTMLCanvasElement => {
+      const key = `${w}x${h}_${isModal ? 'm' : 'h'}`;
+      const existing = baseMapCacheRef.current.get(key);
+      if (existing) return existing;
+
+      const off = document.createElement('canvas');
+      off.width = w;
+      off.height = h;
+      const bCtx = off.getContext('2d');
+      if (!bCtx) return off;
+
+      const cols = mapManager.COLS;
+      const rows = mapManager.ROWS;
+      const cellW = w / cols;
+      const cellH = h / rows;
+
+      // 1. Weathered Japanese Washi Parchment Base
+      const bgGrad = bCtx.createRadialGradient(w / 2, h / 2, w * 0.1, w / 2, h / 2, w * 0.75);
+      bgGrad.addColorStop(0, '#fef9c3');
+      bgGrad.addColorStop(0.7, '#fef08a');
+      bgGrad.addColorStop(1, '#fde68a');
+      bCtx.fillStyle = bgGrad;
+      bCtx.fillRect(0, 0, w, h);
+
+      // 2. 120x90 Island Silhouette & Regional Terrains
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const tile = mapManager.mapaMatriz[r] ? mapManager.mapaMatriz[r][c] : TileType.DEEP_WATER;
+          let color = '#86efac';
+
+          switch (tile) {
+            case TileType.DEEP_WATER:
+              color = '#0369a1';
+              break;
+            case TileType.SHALLOW_WATER:
+              color = '#06b6d4';
+              break;
+            case TileType.BEACH_SAND:
+              color = '#fde047';
+              break;
+            case TileType.WOOD_BRIDGE:
+              color = '#b91c1c';
+              break;
+            case TileType.STONE_PATH:
+              color = '#fef08a';
+              break;
+            case TileType.DIRT_PATH:
+              color = '#d97706';
+              break;
+            case TileType.LAVA:
+              color = '#ef4444';
+              break;
+            case TileType.FROST_GRASS:
+              color = '#bae6fd';
+              break;
+            case TileType.SNOW:
+              color = '#f1f5f9';
+              break;
+            case TileType.DIRT_DARK:
+              color = '#78350f';
+              break;
+            case TileType.VOLCANIC_ROCK:
+              color = '#451a03';
+              break;
+            case TileType.BAMBOO_FLOOR:
+              color = '#15803d';
+              break;
+            case TileType.COBBLESTONE:
+              color = '#c084fc';
+              break;
+            case TileType.MOUNTAIN_WALL: {
+              const zone = mapManager.getBiomeAt(c, r);
+              if (zone === BiomeZone.MONTANHA_NEVADA) color = '#cbd5e1';
+              else if (zone === BiomeZone.CAMPO_LAVA) color = '#7f1d1d';
+              else color = '#64748b';
+              break;
+            }
+            case TileType.GRASS:
+            default: {
+              const zone = mapManager.getBiomeAt(c, r);
+              switch (zone) {
+                case BiomeZone.HUB_CENTRAL:
+                  color = '#86efac';
+                  break;
+                case BiomeZone.MONTANHA_NEVADA:
+                  color = '#e2e8f0';
+                  break;
+                case BiomeZone.CAMPO_LAVA:
+                  color = '#c2410c';
+                  break;
+                case BiomeZone.CIDADE_TANOOKI:
+                  color = '#a855f7';
+                  break;
+                case BiomeZone.PALACIO_SUBAQUATICO:
+                  color = '#0ea5e9';
+                  break;
+                case BiomeZone.BEACH_SUL:
+                  color = '#fbbf24';
+                  break;
+                case BiomeZone.LAGO_LOTUS:
+                  color = '#34d399';
+                  break;
+                case BiomeZone.FLORESTA_BAMBU:
+                  color = '#16a34a';
+                  break;
+                default:
+                  color = '#86efac';
+              }
+              break;
+            }
+          }
+
+          bCtx.fillStyle = color;
+          bCtx.fillRect(c * cellW, r * cellH, cellW + 0.35, cellH + 0.35);
+        }
+      }
+
+      // 3. Mountain Ridgeline & Magma Caldera
+      bCtx.fillStyle = '#ffffff';
+      bCtx.beginPath();
+      bCtx.moveTo(60 * cellW, 6 * cellH);
+      bCtx.lineTo(54 * cellW, 16 * cellH);
+      bCtx.lineTo(66 * cellW, 16 * cellH);
+      bCtx.closePath();
+      bCtx.fill();
+      bCtx.strokeStyle = '#94a3b8';
+      bCtx.lineWidth = isModal ? 1.5 : 0.8;
+      bCtx.stroke();
+
+      bCtx.fillStyle = '#7f1d1d';
+      bCtx.beginPath();
+      bCtx.arc(97 * cellW, 20 * cellH, cellW * 4, 0, Math.PI * 2);
+      bCtx.fill();
+      bCtx.fillStyle = '#f97316';
+      bCtx.beginPath();
+      bCtx.arc(97 * cellW, 20 * cellH, cellW * 2, 0, Math.PI * 2);
+      bCtx.fill();
+
+      // 4. Stone Paths & Bridges
+      bCtx.strokeStyle = 'rgba(120, 53, 15, 0.4)';
+      bCtx.lineWidth = isModal ? 1.8 : 1;
+      bCtx.beginPath();
+      bCtx.moveTo(22 * cellW, 45 * cellH);
+      bCtx.lineTo(60 * cellW, 45 * cellH);
+      bCtx.lineTo(97 * cellW, 45 * cellH);
+      bCtx.stroke();
+      bCtx.beginPath();
+      bCtx.moveTo(60 * cellW, 16 * cellH);
+      bCtx.lineTo(60 * cellW, 45 * cellH);
+      bCtx.lineTo(60 * cellW, 82 * cellH);
+      bCtx.stroke();
+
+      // 5. Regional Shinto Torii Gates
+      const drawMicroTorii = (gx: number, gy: number, scale = 1) => {
+        const x = gx * cellW;
+        const y = gy * cellH;
+        const toriiSize = (isModal ? 6 : 3.5) * scale;
+        bCtx.fillStyle = '#dc2626';
+        bCtx.fillRect(x - toriiSize, y - toriiSize, toriiSize * 2, toriiSize * 0.4);
+        bCtx.fillRect(x - toriiSize * 0.65, y - toriiSize, toriiSize * 0.35, toriiSize * 1.5);
+        bCtx.fillRect(x + toriiSize * 0.3, y - toriiSize, toriiSize * 0.35, toriiSize * 1.5);
+      };
+      drawMicroTorii(60, 35, 0.8);
+      drawMicroTorii(60, 56, 0.8);
+      drawMicroTorii(76, 45, 0.8);
+      drawMicroTorii(44, 45, 0.8);
+
+      baseMapCacheRef.current.set(key, off);
+      return off;
+    },
+    [mapManager]
+  );
+
+  // Master Island Cartography Drawing Routine (stamps cached base map + dynamic markers)
   const drawIslandMap = useCallback(
     (
       ctx: CanvasRenderingContext2D,
@@ -183,162 +376,21 @@ export const MiniMap: React.FC<MiniMapProps> = ({
       const time = Date.now() / 1000;
 
       ctx.clearRect(0, 0, w, h);
-
-      // 1. Weathered Japanese Washi Parchment Base
-      const bgGrad = ctx.createRadialGradient(w / 2, h / 2, w * 0.1, w / 2, h / 2, w * 0.75);
-      bgGrad.addColorStop(0, '#fef9c3'); // warm sunlit parchment center
-      bgGrad.addColorStop(0.7, '#fef08a');
-      bgGrad.addColorStop(1, '#fde68a'); // aged sepia perimeter
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, w, h);
-
-      // 2. Surrounding Ocean Waters (Turquoise to Deep Azure Sea)
-      // Island mask: Cells near edges (r < 2, r > 42, c < 2, c > 57) form outer ocean
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          const isEdgeWater = r <= 1 || r >= rows - 2 || c <= 1 || c >= cols - 2;
-          if (isEdgeWater) {
-            ctx.fillStyle = '#0284c7';
-            ctx.fillRect(c * cellW, r * cellH, cellW + 0.4, cellH + 0.4);
-          }
-        }
-      }
-
-      // Outer Shoal / Coral Reef Turquoise Halo
-      ctx.fillStyle = 'rgba(45, 212, 191, 0.45)';
-      for (let r = 2; r < rows - 2; r++) {
-        for (let c = 2; c < cols - 2; c++) {
-          if (r === 2 || r === rows - 3 || c === 2 || c === cols - 3) {
-            ctx.fillRect(c * cellW, r * cellH, cellW + 0.4, cellH + 0.4);
-          }
-        }
-      }
-
-      // 3. Illustrated Regional Terrains
-      for (let r = 2; r < rows - 2; r++) {
-        for (let c = 2; c < cols - 2; c++) {
-          let color = '#86efac'; // Default Central Village Meadow
-
-          // Winding Rivers & Lotus Lake
-          const isVerticalRiver = (c === 18 || c === 19) && r > 2 && r < 40;
-          const isHorizontalRiver = (r === 14 || r === 15) && c > 2 && c < 55;
-          const isLago = r >= 3 && r <= 10 && c >= 47 && c <= 54;
-
-          if (isLago || isVerticalRiver || isHorizontalRiver) {
-            const isBridge =
-              (isHorizontalRiver &&
-                (c === 6 || c === 14 || c === 22 || c === 30 || c === 38 || c === 46 || c === 52)) ||
-              (isVerticalRiver &&
-                (r === 6 || r === 12 || r === 18 || r === 24 || r === 30 || r === 36));
-
-            if (isBridge) {
-              color = '#b91c1c'; // Japanese vermilion bridge
-            } else if (isLago) {
-              color = '#0284c7'; // Deep Lotus lagoon
-            } else {
-              color = '#38bdf8'; // Flowing crystal river
-            }
-          } else if (r < 14) {
-            if (c < 19) {
-              color = '#e2e8f0'; // Snowy Mountain Peaks
-            } else if (c >= 19 && c <= 41) {
-              color = '#15803d'; // Deep Jade Bamboo Grove
-            } else {
-              color = '#2dd4bf'; // Lotus Lake wetlands
-            }
-          } else if (r >= 14 && r < 29) {
-            if (c < 19) {
-              color = '#06b6d4'; // Water Palace Lagoon
-            } else if (c >= 19 && c <= 41) {
-              color = '#4ade80'; // Central Village Hub
-            } else {
-              color = '#a855f7'; // Skate City Paved Courts
-            }
-          } else {
-            // r >= 29
-            if (c < 19) {
-              color = '#f59e0b'; // Golden Terracotta Desert
-            } else if (c >= 19 && c <= 41) {
-              color = '#22c55e'; // Village South Gardens
-            } else {
-              color = '#b91c1c'; // Volcanic Magma Caldera
-            }
-          }
-
-          ctx.fillStyle = color;
-          ctx.fillRect(c * cellW, r * cellH, cellW + 0.35, cellH + 0.35);
-        }
-      }
-
-      // 4. Cartographic Mountain Ridgeline Shading (NW Snowy Peak & SE Volcano)
-      // NW Mt. Fuji peak summit
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.moveTo(8 * cellW, 3 * cellH);
-      ctx.lineTo(5 * cellW, 8 * cellH);
-      ctx.lineTo(11 * cellW, 8 * cellH);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#94a3b8';
-      ctx.lineWidth = isModal ? 1.5 : 0.8;
-      ctx.stroke();
-
-      // SE Magma caldera core
-      ctx.fillStyle = '#7f1d1d';
-      ctx.beginPath();
-      ctx.arc(45 * cellW, 37 * cellH, cellW * 3.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#f97316';
-      ctx.beginPath();
-      ctx.arc(45 * cellW, 37 * cellH, cellW * 1.8, 0, Math.PI * 2);
-      ctx.fill();
-
-      // 5. Draw Stone Paths & Bridges
-      ctx.strokeStyle = 'rgba(120, 53, 15, 0.4)';
-      ctx.lineWidth = isModal ? 1.8 : 1;
-      // Main East-West pathway across the island
-      ctx.beginPath();
-      ctx.moveTo(8 * cellW, 22 * cellH);
-      ctx.lineTo(30 * cellW, 18 * cellH);
-      ctx.lineTo(51 * cellW, 22 * cellH);
-      ctx.stroke();
-      // Main North-South pathway
-      ctx.beginPath();
-      ctx.moveTo(30 * cellW, 6 * cellH);
-      ctx.lineTo(30 * cellW, 34 * cellH);
-      ctx.lineTo(45 * cellW, 37 * cellH);
-      ctx.stroke();
-
-      // 6. Regional Shinto Torii Gates & Micro-Landmarks
-      const drawMicroTorii = (gx: number, gy: number, scale = 1) => {
-        const x = gx * cellW;
-        const y = gy * cellH;
-        const toriiSize = (isModal ? 6 : 3.5) * scale;
-        ctx.fillStyle = '#dc2626';
-        // Top beam
-        ctx.fillRect(x - toriiSize, y - toriiSize, toriiSize * 2, toriiSize * 0.4);
-        // Twin pillars
-        ctx.fillRect(x - toriiSize * 0.65, y - toriiSize, toriiSize * 0.35, toriiSize * 1.5);
-        ctx.fillRect(x + toriiSize * 0.3, y - toriiSize, toriiSize * 0.35, toriiSize * 1.5);
-      };
-
-      // Torii gates on North & South bridges
-      drawMicroTorii(30, 15, 0.8);
-      drawMicroTorii(30, 34, 0.8);
+      const baseCanvas = getStaticBaseMap(w, h, isModal);
+      ctx.drawImage(baseCanvas, 0, 0);
 
       // 7. Draw Treasure Chests (Baús)
-      chests.forEach((chest) => {
+      for (let i = 0; i < chests.length; i++) {
+        const chest = chests[i];
         const mc = Math.floor(chest.x / mapManager.TILE_SIZE);
         const mr = Math.floor(chest.y / mapManager.TILE_SIZE);
         const cx = (mc + 0.5) * cellW;
         const cy = (mr + 0.5) * cellH;
 
         if (chest.aberto) {
-          // Opened chest (muted grey)
           ctx.fillStyle = '#64748b';
           ctx.fillRect(cx - 1.5, cy - 1.2, isModal ? 4.5 : 3, isModal ? 3.5 : 2.4);
         } else {
-          // Unopened chest (golden glint with sparkle)
           const glint = Math.sin(time * 4 + chest.id) > 0.2;
           ctx.fillStyle = glint ? '#fbbf24' : '#d97706';
           ctx.fillRect(cx - (isModal ? 3 : 2), cy - (isModal ? 2.5 : 1.8), isModal ? 6 : 4, isModal ? 5 : 3.5);
@@ -346,10 +398,11 @@ export const MiniMap: React.FC<MiniMapProps> = ({
           ctx.lineWidth = 0.6;
           ctx.strokeRect(cx - (isModal ? 3 : 2), cy - (isModal ? 2.5 : 1.8), isModal ? 6 : 4, isModal ? 5 : 3.5);
         }
-      });
+      }
 
       // 8. Draw Champion Shrines & NPCs
-      npcs.forEach((npc) => {
+      for (let i = 0; i < npcs.length; i++) {
+        const npc = npcs[i];
         const mc = Math.floor(npc.x / mapManager.TILE_SIZE);
         const mr = Math.floor(npc.y / mapManager.TILE_SIZE);
         const nx = (mc + 0.5) * cellW;
@@ -357,11 +410,9 @@ export const MiniMap: React.FC<MiniMapProps> = ({
 
         const isConquered = defeatedChampions.includes(npc.biome);
         const isTotem = npc.mask === 'totem';
-        const isOni = npc.biome === 'LAVA';
-        const isLockedOni = isOni && defeatedChampions.length < 6;
+        const isLockedOni = false;
 
         if (isTotem) {
-          // Totem Guia (Central Hub Guide)
           ctx.fillStyle = '#f59e0b';
           ctx.beginPath();
           ctx.arc(nx, ny, isModal ? 4.5 : 3, 0, Math.PI * 2);
@@ -369,11 +420,10 @@ export const MiniMap: React.FC<MiniMapProps> = ({
           ctx.strokeStyle = '#ffffff';
           ctx.lineWidth = 1;
           ctx.stroke();
-          return;
+          continue;
         }
 
         if (isConquered) {
-          // Conquered Champion: Golden Laurel Inkan Seal
           ctx.fillStyle = '#facc15';
           ctx.beginPath();
           ctx.arc(nx, ny, isModal ? 5.5 : 3.8, 0, Math.PI * 2);
@@ -382,13 +432,11 @@ export const MiniMap: React.FC<MiniMapProps> = ({
           ctx.lineWidth = isModal ? 1.5 : 1;
           ctx.stroke();
 
-          // Green check dot inside seal
           ctx.fillStyle = '#15803d';
           ctx.beginPath();
           ctx.arc(nx, ny, isModal ? 2.2 : 1.5, 0, Math.PI * 2);
           ctx.fill();
         } else if (isLockedOni) {
-          // Locked Boss Oni: Dark purple-crimson ward seal
           ctx.fillStyle = '#4c0519';
           ctx.beginPath();
           ctx.arc(nx, ny, isModal ? 5 : 3.5, 0, Math.PI * 2);
@@ -397,7 +445,6 @@ export const MiniMap: React.FC<MiniMapProps> = ({
           ctx.lineWidth = isModal ? 1.4 : 0.9;
           ctx.stroke();
 
-          // Chained cross mark
           ctx.strokeStyle = '#fca5a5';
           ctx.lineWidth = 1;
           ctx.beginPath();
@@ -407,7 +454,6 @@ export const MiniMap: React.FC<MiniMapProps> = ({
           ctx.lineTo(nx - 2, ny + 2);
           ctx.stroke();
         } else {
-          // Active Champion Shrine Beacon: Pulsing golden ripple
           const pulse = (Math.sin(time * 3.5) + 1) * (isModal ? 2.5 : 1.8);
           ctx.strokeStyle = 'rgba(234, 179, 8, 0.7)';
           ctx.lineWidth = isModal ? 1.5 : 1;
@@ -415,7 +461,6 @@ export const MiniMap: React.FC<MiniMapProps> = ({
           ctx.arc(nx, ny, (isModal ? 4 : 2.8) + pulse, 0, Math.PI * 2);
           ctx.stroke();
 
-          // Dojo shrine body
           ctx.fillStyle = npc.color;
           ctx.beginPath();
           ctx.arc(nx, ny, isModal ? 4.5 : 3.2, 0, Math.PI * 2);
@@ -424,15 +469,15 @@ export const MiniMap: React.FC<MiniMapProps> = ({
           ctx.lineWidth = isModal ? 1.2 : 0.8;
           ctx.stroke();
         }
-      });
+      }
 
-      // 9. Draw Player Lucky (Cat with Red Hachimaki Headband & Golden Ping Wave)
-      const pCol = Math.floor(player.x / mapManager.TILE_SIZE);
-      const pRow = Math.floor(player.y / mapManager.TILE_SIZE);
+      // 9. Draw Player Lucky from mutable ref when available (avoids React re-render churn)
+      const currentPos = playerPosRef ? playerPosRef.current : player;
+      const pCol = Math.floor(currentPos.x / mapManager.TILE_SIZE);
+      const pRow = Math.floor(currentPos.y / mapManager.TILE_SIZE);
       const px = (pCol + 0.5) * cellW;
       const py = (pRow + 0.5) * cellH;
 
-      // Golden Sonar Pulse
       const sonarPulse = (time * 18) % (isModal ? 16 : 10);
       ctx.strokeStyle = `rgba(239, 68, 68, ${Math.max(0, 1 - sonarPulse / (isModal ? 16 : 10))})`;
       ctx.lineWidth = isModal ? 2 : 1.2;
@@ -440,14 +485,12 @@ export const MiniMap: React.FC<MiniMapProps> = ({
       ctx.arc(px, py, (isModal ? 4 : 2.5) + sonarPulse, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Lucky Cat Head Badge
       const catRad = isModal ? 5 : 3.5;
-      // White cat head
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
       ctx.arc(px, py, catRad, 0, Math.PI * 2);
       ctx.fill();
-      // Black cat ears
+
       ctx.fillStyle = '#18181b';
       ctx.beginPath();
       ctx.moveTo(px - catRad * 0.8, py - catRad * 0.2);
@@ -462,16 +505,13 @@ export const MiniMap: React.FC<MiniMapProps> = ({
       ctx.closePath();
       ctx.fill();
 
-      // Red Hachimaki Ribbon
       ctx.fillStyle = '#dc2626';
       ctx.fillRect(px - catRad * 0.9, py - catRad * 0.5, catRad * 1.8, catRad * 0.55);
-      // Golden center sun on headband
       ctx.fillStyle = '#facc15';
       ctx.beginPath();
       ctx.arc(px, py - catRad * 0.25, catRad * 0.25, 0, Math.PI * 2);
       ctx.fill();
 
-      // Outline
       ctx.strokeStyle = '#78350f';
       ctx.lineWidth = isModal ? 1.2 : 0.8;
       ctx.stroke();
@@ -495,7 +535,6 @@ export const MiniMap: React.FC<MiniMapProps> = ({
         ];
 
         regions.forEach((r) => {
-          // Parchment glow under text for supreme readability
           ctx.fillStyle = 'rgba(254, 243, 199, 0.85)';
           ctx.fillText(r.name, r.x, r.y);
           ctx.fillStyle = r.col;
@@ -505,32 +544,45 @@ export const MiniMap: React.FC<MiniMapProps> = ({
         ctx.restore();
       }
     },
-    [mapManager, chests, npcs, player, defeatedChampions]
+    [mapManager, getStaticBaseMap, chests, npcs, player, playerPosRef, defeatedChampions]
   );
 
-  // Render HUD Minimap
+  // Render HUD Minimap & smoothly track playerPosRef at 140ms without React re-renders
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    drawIslandMap(ctx, hudMapWidth, hudMapHeight, false);
-  }, [drawIslandMap, hudMapWidth, hudMapHeight]);
+    if (collapsed) return;
+    const drawHud = () => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      drawIslandMap(ctx, hudMapWidth, hudMapHeight, false);
+    };
+    drawHud();
+    if (isPaused) return;
+    const timer = window.setInterval(drawHud, 140);
+    return () => window.clearInterval(timer);
+  }, [drawIslandMap, hudMapWidth, hudMapHeight, collapsed, isPaused]);
 
   // Render Modal Fullscreen Map
   useEffect(() => {
     if (!showFullMap) return;
-    const canvas = modalCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    drawIslandMap(ctx, canvas.width, canvas.height, true);
+    const drawModal = () => {
+      const canvas = modalCanvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      drawIslandMap(ctx, canvas.width, canvas.height, true);
+    };
+    drawModal();
+    const timer = window.setInterval(drawModal, 180);
+    return () => window.clearInterval(timer);
   }, [showFullMap, drawIslandMap]);
 
   // Calculate distance in steps from Lucky to selected champion
   const getDistanceText = (champ: ChampionMeta) => {
-    const pCol = Math.floor(player.x / mapManager.TILE_SIZE);
-    const pRow = Math.floor(player.y / mapManager.TILE_SIZE);
+    const pos = playerPosRef ? playerPosRef.current : player;
+    const pCol = Math.floor(pos.x / mapManager.TILE_SIZE);
+    const pRow = Math.floor(pos.y / mapManager.TILE_SIZE);
     const dx = champ.gridX - pCol;
     const dy = champ.gridY - pRow;
     const steps = Math.round(Math.hypot(dx, dy));
@@ -573,7 +625,7 @@ export const MiniMap: React.FC<MiniMapProps> = ({
     <>
       {/* 1. HUD Floating Minimap */}
       <aside
-        className="absolute top-12 xs:top-14 sm:top-16 right-1.5 xs:right-2 sm:right-3 game-frame-wood rounded-xl sm:rounded-2xl p-1 xs:p-1.5 sm:p-2 shadow-2xl flex flex-col items-center gap-1 select-none pointer-events-auto z-20 border-2 border-amber-600/90 drop-shadow-[0_8px_24px_rgba(0,0,0,0.92)] transition-all"
+        className="absolute top-12 xs:top-14 sm:top-16 right-1.5 xs:right-2 sm:right-3 game-frame-wood rounded-xl sm:rounded-2xl p-1 xs:p-1.5 sm:p-2 shadow-2xl flex flex-col items-center gap-1 select-none pointer-events-auto z-20 border-2 border-amber-600/90 transition-all"
         style={{
           marginTop: 'env(safe-area-inset-top, 0px)',
           marginRight: 'env(safe-area-inset-right, 0px)',
@@ -587,12 +639,9 @@ export const MiniMap: React.FC<MiniMapProps> = ({
           </span>
           <div className="flex items-center gap-1">
             <button
-              onClick={() => {
-                Som.click();
-                setShowFullMap(true);
-              }}
+              onClick={handleOpenExpandedMap}
               className="game-btn-stone w-5 h-5 min-w-[20px] min-h-[20px] rounded-md flex items-center justify-center p-0 text-amber-200 hover:text-amber-100"
-              title="Ampliar Carta Expedicionária Completa (Tecla M)"
+              title="Ampliar Mapa-Múndi e Viagem Rápida (Tecla M)"
             >
               <FullscreenIcon size={10} />
             </button>
@@ -611,12 +660,9 @@ export const MiniMap: React.FC<MiniMapProps> = ({
 
         {/* Canvas framed with Japanese parchment border & Click-to-Expand tooltip */}
         <div
-          onClick={() => {
-            Som.click();
-            setShowFullMap(true);
-          }}
+          onClick={handleOpenExpandedMap}
           className="relative border-2 border-amber-800/80 rounded-xl overflow-hidden shadow-inner bg-amber-100 cursor-pointer group"
-          title="Clique para ver o Mapa Completo com detalhes de cada Campeão"
+          title="Clique para abrir o Mapa-Múndi e Viagem Rápida [M]"
         >
           <canvas
             ref={canvasRef}
@@ -718,18 +764,32 @@ export const MiniMap: React.FC<MiniMapProps> = ({
 
               {/* Right: Champion Shrines & Quests Explorer List */}
               <div className="w-full md:w-80 flex flex-col gap-2 shrink-0">
-                <div className="flex items-center gap-1.5 px-1">
-                  <ToriiGateIcon size={15} className="text-amber-400" />
-                  <span className="text-[10px] sm:text-xs font-display text-amber-200 tracking-wider">
-                    OS 7 SANTUÁRIOS DOS CAMPEÕES
-                  </span>
+                <div className="flex items-center justify-between gap-1.5 px-1">
+                  <div className="flex items-center gap-1.5">
+                    <ToriiGateIcon size={15} className="text-amber-400" />
+                    <span className="text-[10px] sm:text-xs font-display text-amber-200 tracking-wider">
+                      OS 7 SANTUÁRIOS DOS CAMPEÕES
+                    </span>
+                  </div>
+                  {freeRoamUnlocked && onFastTravel && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        Som.click();
+                        onFastTravel('VILA');
+                        setShowFullMap(false);
+                      }}
+                      className="px-2 py-0.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-pixel text-[7.5px] border border-white cursor-pointer whitespace-nowrap"
+                    >
+                      PRAÇA CENTRAL
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex-1 flex flex-col gap-1.5 overflow-y-auto pr-1 max-h-[35vh] md:max-h-[55vh]">
                   {CHAMPION_DETAILS.map((champ) => {
                     const isConquered = defeatedChampions.includes(champ.biome);
-                    const isOni = champ.biome === 'LAVA';
-                    const isLocked = isOni && defeatedChampions.length < 6;
+                    const isLocked = false;
                     const isSelected = selectedChampion?.biome === champ.biome;
 
                     return (
@@ -782,13 +842,28 @@ export const MiniMap: React.FC<MiniMapProps> = ({
                           <span className="truncate">{champ.mathSkill}</span>
                         </div>
 
-                        {/* Navigation Distance to Lucky */}
+                        {/* Navigation Distance & Free Roam Fast Travel */}
                         <div className="text-[7.5px] sm:text-[8.5px] font-dialogue text-amber-300/70 flex items-center justify-between pt-0.5 border-t border-amber-800/40">
                           <span className="flex items-center gap-1">
                             <LuckyPawIcon size={9} className="text-amber-400" />
                             <span>Distância: {getDistanceText(champ)}</span>
                           </span>
-                          <ToriiArrowEastIcon size={10} className="text-amber-400" />
+                          {freeRoamUnlocked && onFastTravel ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                Som.click();
+                                onFastTravel(champ.biome);
+                                setShowFullMap(false);
+                              }}
+                              className="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-500 text-white font-pixel text-[7.5px] border border-white cursor-pointer whitespace-nowrap"
+                            >
+                              VIAJAR →
+                            </button>
+                          ) : (
+                            <ToriiArrowEastIcon size={10} className="text-amber-400" />
+                          )}
                         </div>
                       </div>
                     );
@@ -818,4 +893,4 @@ export const MiniMap: React.FC<MiniMapProps> = ({
       )}
     </>
   );
-};
+});

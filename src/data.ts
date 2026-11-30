@@ -8,131 +8,137 @@ import { NPC, Chest } from './types';
 export const INITIAL_NPCS: NPC[] = [
   {
     nome: 'Totem Guia',
-    x: 30 * 48,
-    y: 16 * 48,
+    x: 60 * 48,
+    y: 42 * 48,
     color: '#eab308',
     mask: 'totem',
     biome: 'VILA',
     dialogue: [
-      'Olá, pequeno(a) aventureiro(a)! 🐾 Bem-vindo(a) à nossa maravilhosa ilha!',
-      'Eu sou o Totem Guia e vou te ensinar o segredo mágico das Frações para você ser um super campeão!',
-      'O que é uma fração? É super simples! Pense em uma pizza deliciosa dividida em pedaços iguais. 🍕',
-      'O número de baixo (Denominador) diz em quantos pedaços dividimos a pizza. O de cima (Numerador) diz quantos pedaços você pegou para comer! Gostoso, né?',
-      'Para aprender de um jeito muito fácil, recomendo seguir esta trilha divertida pela ilha:',
-      'Passo 1: Vá para a ESQUERDA (Oeste) no PALÁCIO DA ÁGUA com Otohime. Lá você vai aprender a pintar frações na piscina! 🏊‍♂️🌊',
-      'Passo 2: Suba para o NOROESTE no topo gelado com Fukuro. Ele te ensinará quanto falta para completar um caminho! 🧗❄️',
-      'Passo 3: Vá para o NORTE no BAMBUZAL com Tengu para aprender a simplificar (encolher!) as frações! 🏓💨',
-      'Passo 4: Siga para o NORDESTE até o LAGO DE LÓTUS com Yoichi para descobrir frações de frações (tipo a metade de um pedaço!) 🏹🎯',
-      'Passo 5: Vá para a DIREITA (Leste) na CIDADE DO SKATE com Tanuki para girar seu skate convertendo ângulos em frações! 🛹🤙',
-      'Passo 6: Vá para o SUL no DESERTO com Kijimuna para somar frações com pedacinhos do mesmo tamanho! 🏃‍♂️⚡',
-      'Passo 7 (Desafio Final): Quando conseguir as 6 medalhas de campeão, vá para o SUL na LAVA brincar de Rugby com o Oni Supremo! 🌋🏉',
-      'Agora, use as teclas W, A, S, D ou as setas para andar e divirta-se explorando!'
+      { speaker: 'NPC', expression: 'happy', text: 'Olá, pequeno(a) aventureiro(a)! Bem-vindo(a) à Praça Torii da nossa maravilhosa ilha!' },
+      { speaker: 'LUCKY', expression: 'happy', text: 'Miau! Que lugar incrível! Bandeiras, lanternas e todo mundo falando sobre frações e esportes!' },
+      { speaker: 'NPC', expression: 'determined', text: 'Eu sou o Totem Guia e vou te ensinar o segredo mágico das Frações para você ser um super campeão!' },
+      { speaker: 'NPC', expression: 'thinking', text: 'O que é uma fração? Pense em uma pizza dividida em pedaços iguais! O [hl:Denominador] (embaixo) diz o total de fatias, e o [hl:Numerador] (em cima) diz quantas você pegou!' },
+      { speaker: 'LUCKY', expression: 'surprised', text: 'Uau! Então [frac:3/4] são 3 fatias de uma pizza cortada em 4 partes iguais?' },
+      { speaker: 'NPC', expression: 'happy', text: 'Exato! A ilha está dividida em 7 grandes regiões esportivas ao redor do nosso Hub Central:' },
+      { speaker: 'NPC', text: '• Noroeste (Floresta de Bambu): Encontre o Mestre Tengu para aprender a simplificar frações no Ping Pong!' },
+      { speaker: 'NPC', text: '• Norte (Montanha Nevada): Escale com Fukuro para calcular frações de percurso e alturas!' },
+      { speaker: 'NPC', text: '• Oeste (Lago de Lótus): Dispare flechas com Yoichi e descubra frações de frações!' },
+      { speaker: 'NPC', text: '• Leste (Cidade Tanooki): Faça giros de 360° no Skate com Tanuki convertendo ângulos em frações!' },
+      { speaker: 'NPC', text: '• Sul/Sudeste (Praia Tropical & Palácio Subaquático): Corra com Kijimuna na areia e nade com Otohime!' },
+      { speaker: 'NPC', expression: 'surprised', text: '• Nordeste (Campo de Lava): [shake:Atenção!] Enfrente os ferozes Irmãos Oni (Aka-Oni e Ao-Oni) no Rugby de Magma com multiplicação e divisão!' },
+      { speaker: 'LUCKY', expression: 'determined', text: 'Entendido! Sete Campeões, quatro equipas na praça e um monte de desafios — vou conquistar todos os Pergaminhos!' },
     ]
   },
   {
     nome: 'Tengu (Ping Pong)',
-    x: 30 * 48,
-    y: 6 * 48,
+    x: 22 * 48,
+    y: 22 * 48,
     color: '#15803d',
     mask: 'tengu',
     biome: 'BAMBU',
     dialogue: [
-      'Oi, amiguinho(a)! 🏓 Eu sou o Tengu, o mestre do Ping Pong de Bambu!',
-      'Para rebater os meus saques mágicos e super rápidos, vamos brincar de encolher as frações!',
-      'Encolher uma fração (simplificar) é como dividir uma barra de chocolate gigante em pedaços maiores e mais fáceis de comer, mantendo a mesma quantidade gostosa! 🍫✨',
-      'Mostre toda a sua agilidade e venha treinar seus reflexos comigo neste rali divertido!'
+      { speaker: 'NPC', expression: 'happy', text: 'Ahaha! Oi, gata ninja! Eu sou o Tengu, o mestre do Ping Pong de Bambu!' },
+      { speaker: 'LUCKY', expression: 'happy', text: 'Ouvi falar dos seus saques velozes lá na Praça Central! Estou pronta para o rali!' },
+      { speaker: 'NPC', expression: 'determined', text: 'Para rebater os meus saques mágicos e super rápidos, vamos brincar de encolher as frações!' },
+      { speaker: 'NPC', expression: 'thinking', text: '[hl:Simplificar] uma fração é dividir o Numerador e o Denominador pelo mesmo número — mantendo a mesma quantidade, como transformar [frac:4/8] em [frac:1/2]!' },
+      { speaker: 'LUCKY', expression: 'determined', text: 'Cortar em cima e embaixo pelo mesmo divisor! Deixe a raquete comigo, Mestre Tengu!' },
     ]
   },
   {
     nome: 'Fukuro (Escalada)',
-    x: 8 * 48,
-    y: 6 * 48,
+    x: 60 * 48,
+    y: 16 * 48,
     color: '#0284c7',
     mask: 'fukuro',
     biome: 'NEVE',
     dialogue: [
-      'Brrr... que friozinho bom! 🧗❄️ Eu sou o Fukuro, o mestre da Escalada na Neve!',
-      'Para subir esta parede de gelo super divertida, precisamos saber quanto falta para chegar lá no topo!',
-      'Se o caminho todo tem 5 metros e já subimos 3 metros, ainda faltam 2 de 5 partes, ou seja, 2/5! É a fração que falta!',
-      'Coloque suas luvas quentinhas e vamos escalar juntos com muita energia!'
+      { speaker: 'NPC', expression: 'surprised', text: 'Brrr... que friozinho bom no alto da Montanha Nevada! Eu sou o Fukuro, mestre da Escalada!' },
+      { speaker: 'LUCKY', expression: 'thinking', text: 'Uau, o paredão de gelo é enorme! Como calculamos quanto ainda falta para o topo?' },
+      { speaker: 'NPC', expression: 'determined', text: 'Sabedoria alpina: se o caminho todo tem 5 metros e já subimos 3 metros, faltam exatamente [frac:2/5] para completar o inteiro [frac:5/5]!' },
+      { speaker: 'LUCKY', expression: 'determined', text: 'Certo! Subtrair do [hl:denominador comum] para descobrir a fração restante! Vamos escalar até as nuvens!' },
     ]
   },
   {
     nome: 'Yoichi (Arquearia)',
-    x: 50 * 48,
-    y: 6 * 48,
+    x: 22 * 48,
+    y: 67 * 48,
     color: '#0d9488',
     mask: 'raposa',
     biome: 'LAGO_LOTUS',
     dialogue: [
-      'Shh... sinta o vento calmo balançando as flores de lótus. 🌸🏹',
-      'Eu sou o Yoichi, o arqueiro da floresta. Minhas flechas voam com precisão dividindo o ar!',
-      'Imagine que você tem metade de uma melancia e divide essa metade com um amigo. Vocês ganham a metade de uma metade, que é 1/4 da melancia inteira! 🍉',
-      'Isso é fração de fração! Ajuste a mira da sua mente e venha acertar o centro do alvo comigo!'
+      { speaker: 'NPC', expression: 'neutral', text: 'Shh... sinta a brisa marítima a soprar da Praia do Arqueiro até ao Lago de Lótus. Eu sou Yoichi, o arqueiro da baía.' },
+      { speaker: 'LUCKY', expression: 'surprised', text: 'Os teus barcos tradicionais wasen carregam alvos de palha e o leque dourado! Qual é a prova do torneio?' },
+      { speaker: 'NPC', expression: 'determined', text: 'Segure o arco Yumi para tensionar o tiro, observe a Biruta de Vento e acerte 9 barcos em 3 fases: razões, escalas fracionárias e [hl:probabilidade]!' },
+      { speaker: 'NPC', expression: 'happy', text: 'E lembra-te: 2 acertos seguidos despertam a Flecha Solar Perfurante, que ignora a brisa para atingir o meu Leque Dourado!' },
+      { speaker: 'LUCKY', expression: 'determined', text: 'Arco tensionado, olho na biruta e contas afiadas! Vamos começar o torneio de arquearia!' },
     ]
   },
   {
     nome: 'Otohime (Nado)',
-    x: 8 * 48,
-    y: 22 * 48,
+    x: 100 * 48,
+    y: 80 * 48,
     color: '#3b82f6',
     mask: 'peixe',
     biome: 'PALACIO_AGUA',
     dialogue: [
-      'Glub, glub! Que água quentinha e deliciosa! 🏊‍♂️🌊 Eu sou a Otohime, rainha do Nado Sincronizado!',
-      'As minhas amigas sereias precisam da sua ajuda para fazer um show de nado maravilhoso!',
-      'O segredo é pintar a barra de água na quantidade certinha. Por exemplo, em 3/5, nós dividimos a barra em 5 pedacinhos iguais e você pinta exatamente 3! 🎨✨',
-      'Venha mergulhar com a gente e faça o nosso show de dança aquática brilhar!'
+      { speaker: 'NPC', expression: 'happy', text: 'Glub, glub! Seja bem-vinda ao Palácio Subaquático, querida! Sou a Princesa Otohime, rainha da Natação Artística!' },
+      { speaker: 'LUCKY', expression: 'happy', text: 'As lanternas flutuantes e as carpas Koi deixam a piscina mágica! Como funciona a coreografia?' },
+      { speaker: 'NPC', expression: 'thinking', text: 'Nade até à flor de lótus com o [hl:decimal ou percentagem] certa — e dê uma pirueta no instante em que o anel luminoso tocar as pétalas!' },
+      { speaker: 'NPC', expression: 'determined', text: 'Prepare-se para 3 Atos musicais: frações decimais, trocas da Onda Espelho e uma sequência crescente rumo à Lótus Dourada!' },
+      { speaker: 'LUCKY', expression: 'determined', text: 'Deixe o ritmo do koto guiar as minhas patas! Estou pronta para o Grande Finale!' },
     ]
   },
   {
     nome: 'Tanuki (Skate)',
-    x: 51 * 48,
-    y: 22 * 48,
+    x: 97 * 48,
+    y: 58 * 48,
     color: '#7c3aed',
     mask: 'tanuki',
     biome: 'CIDADE_SKATE',
     dialogue: [
-      'E aí, amiguinho(a)! Beleza? 🛹🤙 Sou o Tanuki, o mestre das manobras de Skate!',
-      'Quando damos uma volta completa com o skate, giramos um círculo de 360 graus!',
-      'Se eu der só meia-volta (180 graus), fiz a fração de 1/2 volta! E se for só 1/4 de volta, girei 90 graus! É muito irado!',
-      'Suba no skate, coloque o capacete e vamos fazer manobras fantásticas juntos!'
+      { speaker: 'NPC', expression: 'happy', text: 'E aí, Lucky! Beleza? Eu sou Tanuki, o mestre das manobras de Skate da Cidade!' },
+      { speaker: 'LUCKY', expression: 'thinking', text: 'Essas rampas são iradas! Mas como você transforma manobras e graus em frações?' },
+      { speaker: 'NPC', expression: 'determined', text: 'Fácil demais! Uma volta inteira tem 360°! Meia-volta de 180° equivale a [frac:1/2], e um giro de 90° equivale a [frac:1/4]!' },
+      { speaker: 'LUCKY', expression: 'happy', text: '180° é [frac:1/2] e 90° é [frac:1/4]! Subindo no skate agora mesmo para mandar um 360° perfeito!' },
     ]
   },
   {
     nome: 'Kijimuna (Corrida)',
-    x: 12 * 48,
-    y: 37 * 48,
+    x: 64 * 48,
+    y: 81 * 48,
     color: '#ca8a04',
     mask: 'passaro',
     biome: 'DESERTO',
     dialogue: [
-      'Ufa! Que corrida divertida na areia morna do deserto! 🏃‍♂️⚡ Eu sou o Kijimuna, o corredor mais rápido da ilha!',
-      'Para correr super rápido, nós somamos os nossos passos!',
-      'Quando somamos frações com pedacinhos do mesmo tamanho, é muito fácil: nós guardamos o número de baixo e só somamos os números de cima! 🍰',
-      'Prepare seu tênis de corrida e venha apostar uma corrida amigável comigo até a linha de chegada!'
+      { speaker: 'NPC', expression: 'happy', text: 'Aloha e bem-vinda à grande linha de largada da Costa Tropical! Sou o Líder Kijimuna, guardião da Maratona Final dos 42 km!' },
+      { speaker: 'LUCKY', expression: 'determined', text: 'Os tambores taiko já estão a ecoar e o farol brilha lá longe! Como funciona o desafio da corrida?' },
+      { speaker: 'NPC', expression: 'determined', text: 'Desliza pelas 3 pistas atravessando os Portões de Bambu com a resposta certa — expressões numéricas, problemas multi-etapas e síntese final!' },
+      { speaker: 'NPC', expression: 'surprised', text: 'Usa ESPAÇO para dar um [hl:Salto Sprint] sobre os portões e acerta 3 seguidas para despertar o Sprint dos Espíritos da Costa!' },
+      { speaker: 'LUCKY', expression: 'happy', text: '3 pistas, saltos no ritmo do taiko e contas afiadas até à meta! Vamos conquistar o 7º Pergaminho Sagrado!' },
     ]
   },
   {
-    nome: 'Oni Supremo (Rugby)',
-    x: 45 * 48,
-    y: 37 * 48,
+    nome: 'Irmãos Oni (Rugby)',
+    x: 97 * 48,
+    y: 20 * 48,
     color: '#b91c1c',
     mask: 'oni',
     biome: 'LAVA',
     dialogue: [
-      'MUAHAHA! QUEM OUSA ENTRAR NO MEU PARQUE DE DIVERSÕES DE LAVA? 🌋 Rugby do poder!',
-      'Eu sou o Oni Supremo, o grandioso mas amigável campeão do Rugby de Fogo!',
-      'Para passar pela minha barreira de calor, você precisa ter as 6 Medalhas de Esporte que ganhou dos outros mestres!',
-      'Nosso jogo final é somar frações de pedaços de tamanhos diferentes! Vamos usar o truque da multiplicação cruzada para juntar tudo! 🏉🔥',
-      'Prepare seu escudo de campeão e vamos fazer o touchdown mais divertido de todos!'
+      { speaker: 'NPC', expression: 'surprised', text: '[shake:MUAHAHA!] Aka-Oni e Ao-Oni dão as boas-vindas ao Estádio Vulcânico de Rugby, pequena guerreira!' },
+      { speaker: 'LUCKY', expression: 'determined', text: 'Vim conquistar o Pergaminho do Magma contra a dupla mais forte da ilha!' },
+      { speaker: 'NPC', expression: 'determined', text: 'A nossa linha defensiva segura escudos de aço! [shake:Cuidado:] só o escudo da fração correta está rachado!' },
+      { speaker: 'NPC', expression: 'determined', text: 'Passe para os teus Espíritos de Brasa nas alas e rompe 3 Ensaios usando [hl:multiplicação e divisão] de frações!' },
+      { speaker: 'LUCKY', expression: 'happy', text: 'Passes rápidos, finta acrobática e Super Try Meteoro! Estou pronta para o apito inicial!' },
     ]
   }
 ];
 
 export const INITIAL_CHESTS: Chest[] = [
-  { id: 1, x: 15 * 48, y: 12 * 48, aberto: false, tipoConteudo: 'pocao', quantidade: 1 },
-  { id: 2, x: 25 * 48, y: 5 * 48, aberto: false, tipoConteudo: 'pocao', quantidade: 2 },
-  { id: 3, x: 5 * 48, y: 25 * 48, aberto: false, tipoConteudo: 'pocao', quantidade: 1 },
-  { id: 4, x: 35 * 48, y: 25 * 48, aberto: false, tipoConteudo: 'pocao', quantidade: 2 }
+  { id: 1, x: 32 * 48, y: 20 * 48, aberto: false, tipoConteudo: 'pocao', quantidade: 1 },
+  { id: 2, x: 65 * 48, y: 10 * 48, aberto: false, tipoConteudo: 'pocao', quantidade: 2 },
+  { id: 3, x: 15 * 48, y: 72 * 48, aberto: false, tipoConteudo: 'pocao', quantidade: 1 },
+  { id: 4, x: 88 * 48, y: 52 * 48, aberto: false, tipoConteudo: 'pocao', quantidade: 2 },
+  { id: 5, x: 108 * 48, y: 16 * 48, aberto: false, tipoConteudo: 'pocao', quantidade: 1 },
+  { id: 6, x: 88 * 48, y: 80 * 48, aberto: false, tipoConteudo: 'pocao', quantidade: 2 }
 ];

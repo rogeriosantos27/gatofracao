@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Fredoka:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800;900&family=Press+Start+2P&family=Yuji+Boku&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Fredoka:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800;900&family=Press+Start+2P&family=VT323&family=Yuji+Boku&display=swap');
 @import "tailwindcss";
 
 @theme {
@@ -8,6 +8,7 @@
   --font-title: "Dela Gothic One", "Yuji Boku", cursive, sans-serif;
   --font-kanji: "Yuji Boku", serif;
   --font-pixel: "Press Start 2P", monospace;
+  --font-retro: "VT323", "Press Start 2P", monospace;
   --font-mono: "Press Start 2P", ui-monospace, monospace;
 }
 
@@ -136,6 +137,16 @@
   -ms-user-select: none !important;
   user-select: none !important;
   -webkit-user-drag: none !important;
+}
+
+input, textarea {
+  -webkit-touch-callout: default !important;
+  -webkit-user-select: text !important;
+  -moz-user-select: text !important;
+  -ms-user-select: text !important;
+  user-select: text !important;
+  touch-action: auto !important;
+  cursor: text;
 }
 
 html, body, #root {
@@ -665,10 +676,10 @@ button {
 
 /* 8. CIRCULAR CLOSE / CROSS BUTTON (Stone talisman) */
 .game-btn-close {
-  width: 32px;
-  height: 32px;
-  min-width: 32px;
-  min-height: 32px;
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
   border-radius: var(--radius-full);
   display: inline-flex;
   align-items: center;
@@ -682,6 +693,14 @@ button {
     0 4px 8px rgba(0, 0, 0, 0.6);
   transition: all 0.08s ease-out;
   cursor: pointer;
+}
+@media (pointer: coarse) {
+  .game-btn-close {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 .game-btn-close:hover {
   background: linear-gradient(180deg, #991b1b 0%, #5c0d0f 100%);
@@ -731,6 +750,11 @@ button {
 /* Arcade Pixel Font */
 .font-pixel {
   font-family: var(--font-pixel);
+}
+
+/* 16-Bit RPG Retro Dialog Body Font */
+.font-retro {
+  font-family: var(--font-retro);
 }
 
 /* Deep Carved Lacquer Text Shadow for Titles */
@@ -919,6 +943,131 @@ input:focus-visible {
     inset 0 0 15px rgba(254, 240, 138, 0.6);
 }
 
+/* ================= FRACTION CHALLENGE MODAL FX ================= */
+@keyframes challenge-shake {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-6px); }
+  36% { transform: translateX(6px); }
+  54% { transform: translateX(-4px); }
+  72% { transform: translateX(4px); }
+  90% { transform: translateX(-2px); }
+}
+
+.anim-challenge-shake {
+  animation: challenge-shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+@keyframes victory-gold-flash {
+  0%, 100% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+  50% {
+    transform: scale(1.06);
+    filter: brightness(1.22);
+  }
+}
+
+.anim-victory-gold-flash {
+  animation: victory-gold-flash 0.45s ease-in-out infinite;
+}
+
+@keyframes pixel-confetti-fall {
+  0% {
+    transform: translate3d(0, -16px, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--confetti-drift, 18px), 420px, 0) rotate(320deg);
+    opacity: 0;
+  }
+}
+
+.anim-pixel-confetti {
+  animation: pixel-confetti-fall 1.75s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+}
+
+@keyframes rope-join-latch {
+  0% {
+    transform: translateY(10px) scale(0.96);
+    opacity: 0.7;
+  }
+  55% {
+    transform: translateY(-4px) scale(1.03);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-2px) scale(1);
+    opacity: 1;
+  }
+}
+
+.anim-rope-join {
+  animation: rope-join-latch 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes ice-crystal-shatter {
+  0% {
+    transform: translate(0, 0) scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--shard-dx, 14px), var(--shard-dy, -22px)) scale(0.55) rotate(65deg);
+    opacity: 0;
+  }
+}
+
+.anim-ice-shatter {
+  animation: ice-crystal-shatter 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes onsen-col-glow {
+  0%, 100% {
+    box-shadow: 0 0 0 2px #f77f00, 0 0 12px rgba(252, 191, 73, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 3px #fcbf49, 0 0 18px rgba(247, 127, 0, 0.78);
+  }
+}
+
+.anim-onsen-col-glow {
+  animation: onsen-col-glow 1.9s ease-in-out infinite;
+}
+
+@keyframes tactical-intersection-pulse {
+  0%, 100% {
+    box-shadow: inset 0 0 0 2px #ffffff, 0 0 8px rgba(255, 84, 0, 0.75);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: inset 0 0 0 2px #fef08a, 0 0 16px rgba(255, 189, 0, 0.95);
+    transform: scale(1.03);
+  }
+}
+
+.anim-tactical-intersection {
+  animation: tactical-intersection-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes magma-liquid-pulse {
+  0%, 100% {
+    opacity: 0.92;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.anim-magma-pulse {
+  animation: magma-liquid-pulse 1.8s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -930,8 +1079,228 @@ input:focus-visible {
   .game-math-card-wrong,
   .sacred-glow,
   .anim-sunburst-spin,
-  .anim-gold-sparkle {
+  .anim-gold-sparkle,
+  .anim-challenge-shake,
+  .anim-victory-gold-flash,
+  .anim-pixel-confetti,
+  .anim-rope-join,
+  .anim-ice-shatter,
+  .anim-onsen-col-glow,
+  .anim-tactical-intersection,
+  .anim-magma-pulse {
     animation: none !important;
     transform: none !important;
   }
 }
+
+/* ================= PROMPT 47: ACCESSIBILITY & VISUAL COMFORT MODES ================= */
+[data-reduced-motion="true"] *,
+[data-reduced-motion="true"] *::before,
+[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+[data-reduced-motion="true"] .game-math-card-correct,
+[data-reduced-motion="true"] .game-math-card-wrong,
+[data-reduced-motion="true"] .sacred-glow,
+[data-reduced-motion="true"] .anim-sunburst-spin,
+[data-reduced-motion="true"] .anim-gold-sparkle,
+[data-reduced-motion="true"] .anim-challenge-shake,
+[data-reduced-motion="true"] .anim-victory-gold-flash,
+[data-reduced-motion="true"] .anim-pixel-confetti,
+[data-reduced-motion="true"] .anim-rope-join,
+[data-reduced-motion="true"] .anim-ice-shatter,
+[data-reduced-motion="true"] .anim-onsen-col-glow,
+[data-reduced-motion="true"] .anim-tactical-intersection,
+[data-reduced-motion="true"] .anim-magma-pulse,
+[data-reduced-motion="true"] .animate-pulse,
+[data-reduced-motion="true"] .animate-bounce,
+[data-reduced-motion="true"] .animate-ping {
+  animation: none !important;
+  transform: none !important;
+}
+
+/* High Contrast Mode over 16-bit Canvas */
+[data-high-contrast="true"] .game-hud-plaque,
+[data-high-contrast="true"] .game-hud-shrine-rack,
+[data-high-contrast="true"] .game-panel-inlaid {
+  background: #020617 !important;
+  border-color: #fde047 !important;
+  border-width: 2px !important;
+  box-shadow: 0 0 0 2px #000000, 0 8px 24px rgba(0, 0, 0, 0.95) !important;
+  backdrop-filter: none !important;
+}
+
+[data-high-contrast="true"] .game-btn-stone,
+[data-high-contrast="true"] .game-btn-wood {
+  background: #090d16 !important;
+  border-color: #fde047 !important;
+  color: #ffffff !important;
+}
+
+[data-high-contrast="true"] .game-modal-frame,
+[data-high-contrast="true"] [role="dialog"] .game-modal-frame {
+  background: #030712 !important;
+  border-color: #fde047 !important;
+  box-shadow: 0 0 0 2px #000000, 0 20px 50px rgba(0, 0, 0, 0.98) !important;
+}
+
+[data-high-contrast="true"] .game-parchment,
+[data-high-contrast="true"] .game-math-focus-box,
+[data-high-contrast="true"] .game-diagram-plaque {
+  background: #ffffff !important;
+  color: #020617 !important;
+  border-color: #020617 !important;
+  border-width: 2.5px !important;
+}
+
+[data-high-contrast="true"] .game-math-card {
+  background: #0f172a !important;
+  border-color: #facc15 !important;
+  color: #ffffff !important;
+}
+
+[data-high-contrast="true"] .a11y-dialogue-box {
+  background: #020617 !important;
+  border-color: #fde047 !important;
+  border-width: 2.5px !important;
+}
+
+[data-high-contrast="true"] .a11y-math-card-box {
+  background: #ffffff !important;
+  border-color: #020617 !important;
+  color: #020617 !important;
+}
+
+/* Large Text Mode for Mathematical Prompts & Explanations */
+[data-large-text="true"] .a11y-math-prompt {
+  font-size: clamp(1.22rem, 2.3vw, 1.55rem) !important;
+  line-height: 1.55 !important;
+}
+
+[data-large-text="true"] .a11y-math-explanation {
+  font-size: clamp(1.05rem, 1.8vw, 1.25rem) !important;
+  line-height: 1.5 !important;
+}
+
+[data-large-text="true"] .a11y-dialogue-text {
+  font-size: clamp(1.45rem, 2.7vw, 1.95rem) !important;
+  line-height: 1.3 !important;
+}
+
+/* Hide Keyboard Control Hints when showControlHints is off */
+[data-hide-control-hints="true"] .game-keycap,
+[data-hide-control-hints="true"] .a11y-control-hint {
+  display: none !important;
+}
+
+/* ================= PROMPT 52: DIALOGUE EMPHASIS SHAKE ================= */
+@keyframes dialogue-token-shake {
+  0%, 100% { transform: translate(0, 0); }
+  20% { transform: translate(-1px, -1px); }
+  40% { transform: translate(1px, 1px); }
+  60% { transform: translate(-1px, 1px); }
+  80% { transform: translate(1px, -1px); }
+}
+
+.dialogue-shake-token {
+  display: inline-block;
+  animation: dialogue-token-shake 0.38s steps(2, end) infinite;
+}
+
+[data-reduced-motion="true"] .dialogue-shake-token {
+  animation: none !important;
+  transform: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialogue-shake-token {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+/* ================= PEDAGOGICAL REPORT (SCREEN + A4 PRINT) ================= */
+.pedagogical-report-sheet,
+.pedagogical-report-sheet * {
+  user-select: text !important;
+  -webkit-user-select: text !important;
+}
+
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+@media print {
+  html,
+  body {
+    height: auto !important;
+    min-height: 0 !important;
+    width: 100% !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: block !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body > *:not(#pedagogical-report-modal-portal) {
+    display: none !important;
+  }
+
+  #pedagogical-report-modal-portal {
+    position: static !important;
+    inset: auto !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+
+  #pedagogical-report-modal-portal .pedagogical-report-backdrop {
+    position: static !important;
+    inset: auto !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    display: block !important;
+  }
+
+  #pedagogical-report-modal-portal .pedagogical-report-sheet {
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .pedagogical-report-no-print {
+    display: none !important;
+  }
+
+  .pedagogical-report-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+
+
