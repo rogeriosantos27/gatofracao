@@ -52,6 +52,7 @@ export interface DialogueBoxOverlayProps {
   onOpenVillagerChallenge?: (villagerDef: VillagerDefinition) => void;
   freeRoamUnlocked?: boolean;
   onOpenShrineCeremony?: () => void;
+  onOpenTimeAttack?: () => void;
   isTouch?: boolean;
   textSpeed?: TextSpeedMode;
   highContrast?: boolean;
@@ -357,6 +358,7 @@ export const DialogueBoxOverlay: React.FC<DialogueBoxOverlayProps> = ({
   onOpenVillagerChallenge,
   freeRoamUnlocked = false,
   onOpenShrineCeremony,
+  onOpenTimeAttack,
   isTouch = false,
   textSpeed = 'normal',
   highContrast = false,
@@ -931,6 +933,14 @@ export const DialogueBoxOverlay: React.FC<DialogueBoxOverlayProps> = ({
           accentColor: '#facc15',
           badgeText: 'SANTUÁRIO',
           badgeBg: 'bg-amber-300 text-amber-950',
+        };
+      case 'time_keeper':
+        return {
+          title: 'Guardião do Cronómetro',
+          sub: 'Praça Central · Contrarrelógio',
+          accentColor: '#1d4ed8',
+          badgeText: 'ARCADE',
+          badgeBg: 'bg-amber-400 text-amber-950',
         };
       default:
         return {
@@ -1541,6 +1551,8 @@ export const DialogueBoxOverlay: React.FC<DialogueBoxOverlayProps> = ({
                       ? 'FECHAR PLACAR'
                       : npc.isSignpost
                       ? 'FECHAR PLACA'
+                      : npc.isTimeAttackHost && onOpenTimeAttack
+                      ? 'INICIAR CONTRARRELÓGIO'
                       : (npc.isShrineAltar || npc.isShrineGuardian) && onOpenShrineCeremony
                       ? 'INICIAR CERIMÓNIA'
                       : villagerDef

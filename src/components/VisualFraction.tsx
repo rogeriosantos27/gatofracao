@@ -64,6 +64,7 @@ export interface VisualFractionProps {
   setItemVariant?: 'stone' | 'crystal' | 'yuzu';
   showSetGroupFrames?: boolean;
   allowImproperUnits?: boolean;
+  hideReadout?: boolean;
 }
 
 interface ThemeStyle {
@@ -4455,6 +4456,7 @@ export const VisualFraction: React.FC<VisualFractionProps> = ({
   setItemVariant,
   showSetGroupFrames = false,
   allowImproperUnits = false,
+  hideReadout = false,
 }) => {
   const [isDragging, setIsDragging] = useState(false);
   const palette = getThemeStyle(theme);
@@ -4781,20 +4783,22 @@ export const VisualFraction: React.FC<VisualFractionProps> = ({
           })}
         </div>
 
-        <div
-          className={`flex flex-col ${
-            compact ? 'items-center text-center' : 'items-center sm:items-start text-center sm:text-left'
-          } gap-1.5`}
-        >
-          <span className="font-pixel text-[9px] text-[#78350f] uppercase tracking-wider">
-            {labelOverride ?? palette.label}
-          </span>
-          <div className="bg-[#fdfbf7] border-2 border-[#44403c] px-3 py-1.5 text-[#1c1917] shadow-[2px_2px_0_#1e293b]">
-            <div className="font-dialogue font-bold text-sm sm:text-base tabular-nums">
-              {activeCount} de {safeDenom} {theme === 'kodama_stones' ? 'setores rúnicos' : 'fatias destacadas'}
+        {!hideReadout && (
+          <div
+            className={`flex flex-col ${
+              compact ? 'items-center text-center' : 'items-center sm:items-start text-center sm:text-left'
+            } gap-1.5`}
+          >
+            <span className="font-pixel text-[9px] text-[#78350f] uppercase tracking-wider">
+              {labelOverride ?? palette.label}
+            </span>
+            <div className="bg-[#fdfbf7] border-2 border-[#44403c] px-3 py-1.5 text-[#1c1917] shadow-[2px_2px_0_#1e293b]">
+              <div className="font-dialogue font-bold text-sm sm:text-base tabular-nums">
+                {activeCount} de {safeDenom} {theme === 'kodama_stones' ? 'setores rúnicos' : 'fatias destacadas'}
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </div>
     );
   }
@@ -4822,7 +4826,7 @@ export const VisualFraction: React.FC<VisualFractionProps> = ({
             shakeActive ? 'anim-challenge-shake' : ''
           }`}
         >
-          {!compact && (
+          {!compact && !hideReadout && (
             <div className="flex items-center justify-between w-full max-w-md px-1">
               <span className="font-pixel text-[9px] text-[#14532d] uppercase tracking-wider">
                 {labelOverride ?? `${palette.label} · ${safeDenom} gomos iguais`}
@@ -4879,7 +4883,7 @@ export const VisualFraction: React.FC<VisualFractionProps> = ({
         onPointerUp={() => setIsDragging(false)}
         onPointerLeave={() => setIsDragging(false)}
       >
-        {(!compact || labelOverride) && (
+        {(!compact || labelOverride) && !hideReadout && (
           <div className="flex items-center justify-between w-full max-w-md px-1">
             <span className="font-pixel text-[9px] text-[#78350f] uppercase tracking-wider">
               {labelOverride ?? `${palette.label} · ${safeDenom} partes iguais`}
@@ -5001,14 +5005,16 @@ export const VisualFraction: React.FC<VisualFractionProps> = ({
 
     return (
       <div className="flex flex-col items-center justify-center gap-2.5 w-full">
-        <div className="flex flex-wrap items-center justify-between gap-2 w-full max-w-xl px-1">
-          <span className="font-pixel text-[9px] text-[#78350f] uppercase tracking-wider">
-            {labelOverride ?? `${itemLabel} · ${setTotalItems} em ${columnsCount} grupos iguais`}
-          </span>
-          <span className="font-pixel text-[9px] text-[#1c1917] bg-[#fdfbf7] border-2 border-[#44403c] px-2 py-0.5 tabular-nums">
-            {activeCount}/{columnsCount} de {setTotalItems}
-          </span>
-        </div>
+        {!hideReadout && (
+          <div className="flex flex-wrap items-center justify-between gap-2 w-full max-w-xl px-1">
+            <span className="font-pixel text-[9px] text-[#78350f] uppercase tracking-wider">
+              {labelOverride ?? `${itemLabel} · ${setTotalItems} em ${columnsCount} grupos iguais`}
+            </span>
+            <span className="font-pixel text-[9px] text-[#1c1917] bg-[#fdfbf7] border-2 border-[#44403c] px-2 py-0.5 tabular-nums">
+              {activeCount}/{columnsCount} de {setTotalItems}
+            </span>
+          </div>
+        )}
 
         <div
           className={`w-full max-w-xl grid gap-2 sm:gap-2.5 ${
@@ -5095,14 +5101,16 @@ export const VisualFraction: React.FC<VisualFractionProps> = ({
 
   return (
     <div className="flex flex-col items-center justify-center gap-2 w-full">
-      <div className="flex items-center justify-between w-full max-w-md px-1">
-        <span className="font-pixel text-[9px] text-[#78350f] uppercase tracking-wider">
-          {labelOverride ?? `${palette.label} · Conjunto de ${safeDenom}`}
-        </span>
-        <span className="font-pixel text-[9px] text-[#1c1917] bg-[#fdfbf7] border-2 border-[#44403c] px-2 py-0.5 tabular-nums">
-          {activeCount}/{safeDenom}
-        </span>
-      </div>
+      {!hideReadout && (
+        <div className="flex items-center justify-between w-full max-w-md px-1">
+          <span className="font-pixel text-[9px] text-[#78350f] uppercase tracking-wider">
+            {labelOverride ?? `${palette.label} · Conjunto de ${safeDenom}`}
+          </span>
+          <span className="font-pixel text-[9px] text-[#1c1917] bg-[#fdfbf7] border-2 border-[#44403c] px-2 py-0.5 tabular-nums">
+            {activeCount}/{safeDenom}
+          </span>
+        </div>
+      )}
 
       <div
         className={`grid ${colsClass} ${

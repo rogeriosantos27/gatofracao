@@ -65,17 +65,19 @@ export function getVoiceProfile(
     case 'shrine_guardian':
     case 'shrine_altar':
     case 'totem':
+    case 'time_keeper':
       return {
-        id: 'sanctuary_bell',
-        label: 'Santuário (Cristalino)',
-        wave: 'sine',
-        baseFreq: 640,
+        id: npcMask === 'time_keeper' ? 'chronometer_bell' : 'sanctuary_bell',
+        label: npcMask === 'time_keeper' ? 'Cronometrista (Relógio)' : 'Santuário (Cristalino)',
+        wave: npcMask === 'time_keeper' ? 'triangle' : 'sine',
+        baseFreq: npcMask === 'time_keeper' ? 690 : 640,
         bandpassFreq: 1850,
         bandpassQ: 2.2,
-        durationSec: 0.042,
+        durationSec: npcMask === 'time_keeper' ? 0.032 : 0.042,
         jitterRatio: 0.06,
         gainLevel: 0.052,
         harmonicBell: true,
+        percussiveClick: npcMask === 'time_keeper',
       };
 
     case 'peixe':

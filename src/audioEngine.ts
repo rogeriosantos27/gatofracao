@@ -850,6 +850,194 @@ export class ProceduralAudioEngine {
       // Ignore
     }
   }
+
+  /**
+   * Nota ascendente na escala pentatónica conforme o combo cresce no Modo Contrarrelógio.
+   */
+  public playTimeAttackComboNote(combo: number): void {
+    if (this.isMuted()) return;
+    const ctx = this.ensureContext(true);
+    const target = this.getSfxBus();
+    if (!ctx || !target) return;
+
+    const pentatonic = [
+      523.25, // C5
+      587.33, // D5
+      659.25, // E5
+      783.99, // G5
+      880.0, // A5
+      1046.5, // C6
+      1174.66, // D6
+      1318.51, // E6
+      1567.98, // G6
+      1760.0, // A6
+    ];
+    const idx = Math.max(0, Math.min(pentatonic.length - 1, Math.floor(combo) - 1));
+    const freq = pentatonic[idx];
+    const now = ctx.currentTime;
+
+    try {
+      const osc = ctx.createOscillator();
+      const harm = ctx.createOscillator();
+      const env = ctx.createGain();
+      const harmEnv = ctx.createGain();
+
+      osc.type = combo >= 6 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+
+      harm.type = 'sine';
+      harm.frequency.setValueAtTime(freq * 1.5, now + 0.03);
+
+      const peak = Math.min(0.16, 0.095 + Math.min(6, combo) * 0.008);
+      env.gain.setValueAtTime(MIN_GAIN, now);
+      env.gain.linearRampToValueAtTime(peak, now + 0.01);
+      env.gain.exponentialRampToValueAtTime(MIN_GAIN, now + 0.18);
+
+      harmEnv.gain.setValueAtTime(MIN_GAIN, now + 0.03);
+      harmEnv.gain.linearRampToValueAtTime(peak * 0.35, now + 0.045);
+      harmEnv.gain.exponentialRampToValueAtTime(MIN_GAIN, now + 0.21);
+
+      osc.connect(env);
+      harm.connect(harmEnv);
+      env.connect(target);
+      harmEnv.connect(target);
+
+      osc.start(now);
+      harm.start(now + 0.03);
+      osc.stop(now + 0.2);
+      harm.stop(now + 0.23);
+    } catch {
+      // Ignore WebAudio scheduling errors
+    }
+  }
+
+  /**
+   * Brilho curto ao ganhar +3s de bónus de tempo em múltiplos de 5 acertos.
+   */
+  public playTimeAttackTimeBonus(): void {
+    if (this.isMuted()) return;
+    const ctx = this.ensureContext(true);
+    const target = this.getSfxBus();
+    if (!ctx || !target) return;
+
+    const now = ctx.currentTime;
+    const notes = [
+      { freq: 783.99, offset: 0, dur: 0.09 }, // G5
+      { freq: 1046.5, offset: 0.065, dur: 0.11 }, // C6
+      { freq: 1318.51, offset: 0.13, dur: 0.2 }, // E6
+    ];
+    for (const n of notes) {
+      try {
+        const osc = ctx.createOscillator();
+        const env = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(n.freq, now + n.offset);
+        env.gain.setValueAtTime(MIN_GAIN, now + n.offset);
+        env.gain.linearRampToValueAtTime(0.11, now + n.offset + 0.012);
+        env.gain.exponentialRampToValueAtTime(MIN_GAIN, now + n.offset + n.dur);
+        osc.connect(env);
+        env.connect(target);
+        osc.start(now + n.offset);
+        osc.stop(now + n.offset + n.dur + 0.02);
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  /**
+   * Tick suave nos últimos 5 segundos do Contrarrelógio.
+   */
+  public playTimeAttackCountdownTick(secondsLeft: number): void {
+    if (this.isMuted()) return;
+    const ctx = this.ensureContext(true);
+    const target = this.getSfxBus();
+    if (!ctx || !target) return;
+
+    const now = ctx.currentTime;
+    const freq = secondsLeft <= 2 ? 987.77 : 783.99;
+    try {
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.72, now + 0.055);
+      env.gain.setValueAtTime(MIN_GAIN, now);
+      env.gain.linearRampToValueAtTime(0.065, now + 0.005);
+      env.gain.exponentialRampToValueAtTime(MIN_GAIN, now + 0.065);
+      osc.connect(env);
+      env.connect(target);
+      osc.start(now);
+      osc.stop(now + 0.08);
+    } catch {
+      // Ignore
+    }
+  }
+
+  /**
+   * Tom educativo suave e não-punitivo ao errar uma questão no Contrarrelógio.
+   */
+  public playTimeAttackSoftError(): void {
+    if (this.isMuted()) return;
+    const ctx = this.ensureContext(true);
+    const target = this.getSfxBus();
+    if (!ctx || !target) return;
+
+    const now = ctx.currentTime;
+    try {
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(246.94, now);
+      osc.frequency.exponentialRampToValueAtTime(164.81, now + 0.19);
+      env.gain.setValueAtTime(MIN_GAIN, now);
+      env.gain.linearRampToValueAtTime(0.09, now + 0.012);
+      env.gain.exponentialRampToValueAtTime(MIN_GAIN, now + 0.22);
+      osc.connect(env);
+      env.connect(target);
+      osc.start(now);
+      osc.stop(now + 0.24);
+    } catch {
+      // Ignore
+    }
+  }
+
+  /**
+   * Fanfarra 16-bits curta ao superar o recorde pessoal no Modo Contrarrelógio.
+   */
+  public playTimeAttackNewRecordFanfare(): void {
+    if (this.isMuted()) return;
+    const ctx = this.ensureContext(true);
+    const target = this.getSfxBus();
+    if (!ctx || !target) return;
+
+    this.duckMusic(650, 0.35);
+    const now = ctx.currentTime;
+    const notes = [
+      { freq: 523.25, offset: 0, dur: 0.1 }, // C5
+      { freq: 659.25, offset: 0.08, dur: 0.1 }, // E5
+      { freq: 783.99, offset: 0.16, dur: 0.11 }, // G5
+      { freq: 1046.5, offset: 0.25, dur: 0.32 }, // C6
+      { freq: 1318.51, offset: 0.34, dur: 0.34 }, // E6
+    ];
+    for (const n of notes) {
+      try {
+        const osc = ctx.createOscillator();
+        const env = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(n.freq, now + n.offset);
+        env.gain.setValueAtTime(MIN_GAIN, now + n.offset);
+        env.gain.linearRampToValueAtTime(0.115, now + n.offset + 0.012);
+        env.gain.exponentialRampToValueAtTime(MIN_GAIN, now + n.offset + n.dur);
+        osc.connect(env);
+        env.connect(target);
+        osc.start(now + n.offset);
+        osc.stop(now + n.offset + n.dur + 0.02);
+      } catch {
+        // Ignore
+      }
+    }
+  }
 }
 
 export const audioEngine = new ProceduralAudioEngine();

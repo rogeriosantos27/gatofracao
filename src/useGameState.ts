@@ -29,6 +29,7 @@ import {
   ProfileSlotSummary,
   SideQuestState,
   TeamId,
+  TimeAttackStats,
   UnlockedAchievementsMap,
 } from './types';
 import {
@@ -67,6 +68,7 @@ import {
   createDefaultSession,
   createEmptyConceptStats,
   createEmptyGameState,
+  createEmptyTimeAttackStats,
   exportProfileToJsonString,
   getWorldBiomeSpec,
   hydrateSavePayload,
@@ -280,6 +282,16 @@ export interface GameStateContextValue {
   isTutorialActive: boolean;
   labExperimentsCount: number;
   incrementLabExperiments: () => void;
+  timeAttackStats: TimeAttackStats;
+  recordTimeAttackRun: (input: {
+    mode: 'CLASSIC_60S' | 'DAILY_15';
+    score: number;
+    maxCombo: number;
+    elapsedMs: number;
+    completed: boolean;
+    dateKey: string;
+    isCalmMode?: boolean;
+  }) => { isNewBestScore: boolean; isNewDailyBest: boolean };
   setTutorialStep: (step: number) => void;
   completeTutorial: () => boolean;
   skipTutorial: () => void;
@@ -429,6 +441,8 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       gameState.tutorialCompleted ||
       gameState.tutorialStep > 0 ||
       gameState.labExperimentsCount > 0 ||
+      gameState.timeAttackStats.totalRuns > 0 ||
+      gameState.timeAttackStats.bestScore > 0 ||
       hasConceptTelemetry ||
       Object.keys(gameState.unlockedAchievements).length > 0 ||
       gameState.visitedBiomes.length > 1 ||
@@ -1077,6 +1091,70 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }));
   }, []);
 
+  const recordTimeAttackRun = useCallback(
+    (input: {
+      mode: 'CLASSIC_60S' | 'DAILY_15';
+      score: number;
+      maxCombo: number;
+      elapsedMs: number;
+      completed: boolean;
+      dateKey: string;
+      isCalmMode?: boolean;
+    }): { isNewBestScore: boolean; isNewDailyBest: boolean } => {
+      saveEnabledRef.current = true;
+      const safeScore = Math.max(0, Math.floor(input.score));
+      const safeCombo = Math.max(0, Math.floor(input.maxCombo));
+      const safeElapsedMs = Math.max(100, Math.round(input.elapsedMs));
+      const isCalm = Boolean(input.isCalmMode);
+
+      const prevStats = gameState.timeAttackStats ?? createEmptyTimeAttackStats();
+      const isNewBestScore = !isCalm && safeScore > 0 && safeScore > prevStats.bestScore;
+      const isNewDailyBest =
+        !isCalm &&
+        input.mode === 'DAILY_15' &&
+        input.completed &&
+        (prevStats.dailyChallengeBestTimeMs === null ||
+          safeElapsedMs < prevStats.dailyChallengeBestTimeMs);
+
+      setGameState((prev) => {
+        const current = prev.timeAttackStats ?? createEmptyTimeAttackStats();
+        const nextBestScore = isCalm ? current.bestScore : Math.max(current.bestScore, safeScore);
+        const nextBestCombo = Math.max(current.bestCombo, safeCombo);
+        const nextTotalRuns = Math.min(999_999, current.totalRuns + 1);
+        const nextDailyDate =
+          input.mode === 'DAILY_15' && input.completed
+            ? input.dateKey
+            : current.dailyChallengeLastCompletedDate;
+        const nextDailyBestTimeMs =
+          !isCalm && input.mode === 'DAILY_15' && input.completed
+            ? current.dailyChallengeBestTimeMs === null
+              ? safeElapsedMs
+              : Math.min(current.dailyChallengeBestTimeMs, safeElapsedMs)
+            : current.dailyChallengeBestTimeMs;
+
+        return {
+          ...prev,
+          timeAttackStats: {
+            bestScore: nextBestScore,
+            bestCombo: nextBestCombo,
+            totalRuns: nextTotalRuns,
+            dailyChallengeLastCompletedDate: nextDailyDate,
+            dailyChallengeBestTimeMs: nextDailyBestTimeMs,
+          },
+        };
+      });
+
+      // Concede XP de Maestria proporcional à pontuação (sem duplicar se 0)
+      if (safeScore > 0) {
+        const xpReward = Math.max(5, Math.min(120, Math.round(safeScore / 25)));
+        awardMasteryXp(xpReward);
+      }
+
+      return { isNewBestScore, isNewDailyBest };
+    },
+    [awardMasteryXp, gameState.timeAttackStats]
+  );
+
   const isTutorialActive = useMemo(() => {
     if (gameState.tutorialCompleted) return false;
     const isFreshProfile =
@@ -1194,6 +1272,8 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       isTutorialActive,
       labExperimentsCount: gameState.labExperimentsCount,
       incrementLabExperiments,
+      timeAttackStats: gameState.timeAttackStats,
+      recordTimeAttackRun,
       setTutorialStep,
       completeTutorial,
       skipTutorial,
@@ -1247,6 +1327,7 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       activeDeliveries,
       isTutorialActive,
       incrementLabExperiments,
+      recordTimeAttackRun,
       setTutorialStep,
       completeTutorial,
       skipTutorial,

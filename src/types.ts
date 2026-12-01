@@ -177,7 +177,8 @@ export type InteractionEntityKind =
   | 'VILLAGER'
   | 'SIGNPOST'
   | 'SHRINE_ALTAR'
-  | 'SHRINE_GUARDIAN';
+  | 'SHRINE_GUARDIAN'
+  | 'TIME_ATTACK_HOST';
 
 export interface InteractionTarget {
   id: string;
@@ -199,6 +200,14 @@ export interface InteractionPromptState {
   screenY: number;
 }
 
+export interface TimeAttackStats {
+  bestScore: number;
+  bestCombo: number;
+  totalRuns: number;
+  dailyChallengeLastCompletedDate: string | null;
+  dailyChallengeBestTimeMs: number | null;
+}
+
 export interface NPC {
   nome: string;
   x: number;
@@ -212,6 +221,7 @@ export interface NPC {
   isSignpost?: boolean;
   isShrineAltar?: boolean;
   isShrineGuardian?: boolean;
+  isTimeAttackHost?: boolean;
   signpostVariant?: 'north' | 'south' | 'east' | 'west' | 'general';
   villagerId?: string;
   questId?: string;

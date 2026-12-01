@@ -1089,6 +1089,36 @@ function drawNpc48(
             blink,
             mouthOpen,
           });
+        } else if (mask === 'time_keeper') {
+          // Cronometrista Tokei (capuz índigo & óculos dourados de relojoaria)
+          px(ctx, 10, 8, 28, 10, '#1e3a8a');
+          px(ctx, 12, 6, 24, 5, '#1d4ed8');
+          px(ctx, 14, 15, 20, 18, '#fde68a');
+          // Óculos dourados de cronometrista na testa
+          px(ctx, 13, 12, 8, 5, '#f59e0b');
+          px(ctx, 27, 12, 8, 5, '#f59e0b');
+          px(ctx, 15, 13, 4, 3, '#38bdf8');
+          px(ctx, 29, 13, 4, 3, '#38bdf8');
+          px(ctx, 21, 14, 6, 2, '#facc15');
+          // Gola & medalhão cronómetro
+          px(ctx, 12, 36, 24, 11, '#0f172a');
+          px(ctx, 20, 38, 8, 8, '#f59e0b');
+          px(ctx, 22, 40, 4, 4, '#fef3c7');
+          drawStandardFaceFeatures(ctx, {
+            leftEyeX: 16,
+            rightEyeX: 28,
+            eyeY: 22,
+            mouthX: 21,
+            mouthY: 29,
+            mouthW: 6,
+            eyeColor: OUTLINE,
+            browColor: '#1e3a8a',
+            mouthColor: '#9a3412',
+            blushColor: '#fda4af',
+            expr,
+            blink,
+            mouthOpen,
+          });
         } else {
           // Aldeão Quimono / Tanuki Aprendiz / Yuki Explorer
           px(

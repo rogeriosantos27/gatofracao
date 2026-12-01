@@ -548,6 +548,35 @@ export class InteractionManager {
       });
     }
 
+    // 4b. Cronometrista Tokei & Placa de Contrarrelógio na Praça Central
+    const timeAttackTarget = ctx.mapManager.hubLandmarks.getTimeAttackTarget();
+    const taEval = this.scoreDirectionalTarget(
+      pCx,
+      pCy,
+      faceVec,
+      timeAttackTarget.worldX,
+      timeAttackTarget.worldY,
+      timeAttackTarget.radius,
+      0.15
+    );
+    if (taEval) {
+      candidates.push({
+        target: {
+          id: timeAttackTarget.id,
+          kind: timeAttackTarget.kind,
+          npc: timeAttackTarget.npc,
+          worldX: timeAttackTarget.worldX,
+          worldY: timeAttackTarget.worldY,
+          promptYOffset: timeAttackTarget.promptYOffset,
+          radius: timeAttackTarget.radius,
+          actionLabel: timeAttackTarget.actionLabel,
+        },
+        score: taEval.score,
+        campBannerKey: null,
+        villagerId: null,
+      });
+    }
+
     // 5. Placas Informativas das Encruzilhadas do Hub + Placas de Estrada
     for (const sign of HUB_CROSSROADS_SIGNPOSTS) {
       const sCx = sign.tileX * 48 + 24;

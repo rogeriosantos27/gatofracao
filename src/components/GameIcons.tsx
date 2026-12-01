@@ -1114,4 +1114,34 @@ export const FractionLabIcon: React.FC<IconProps> = ({ size = 16, className = ''
   );
 };
 
+/**
+ * 31. TIME ATTACK CHRONOMETER ICON
+ * 16-bit brass stopwatch for Contrarrelógio mode.
+ */
+export const ChronometerIcon: React.FC<IconProps> = ({ size = 16, className = '' }) => {
+  const s = typeof size === 'number' ? `${size}px` : size;
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={s}
+      height={s}
+      className={`shrink-0 ${className}`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M9 2h6" stroke="currentColor" />
+      <path d="M12 2v3" stroke="currentColor" />
+      <path d="M18.5 6.5l1.5-1.5" stroke="currentColor" />
+      <circle cx="12" cy="13.5" r="7.5" fill="#fbbf24" fillOpacity="0.2" stroke="currentColor" />
+      <path d="M12 13.5V9.5" stroke="#fde047" strokeWidth="2" />
+      <path d="M12 13.5l3 2" stroke="#f97316" strokeWidth="2" />
+      <circle cx="12" cy="13.5" r="1.1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+};
+
+
 

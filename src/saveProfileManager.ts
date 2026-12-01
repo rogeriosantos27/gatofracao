@@ -22,6 +22,7 @@ import {
   ProfileSlotSummary,
   TeamId,
   TextSpeedMode,
+  TimeAttackStats,
   TouchControlsMode,
   UnlockedAchievementsMap,
 } from './types';
@@ -60,6 +61,7 @@ export interface GameState {
   tutorialCompleted: boolean;
   tutorialStep: number;
   labExperimentsCount: number;
+  timeAttackStats: TimeAttackStats;
 }
 
 export interface PersistedAdventureSession {
@@ -534,6 +536,51 @@ export function createEmptyConceptStats(): ConceptStatsMap {
   };
 }
 
+export function createEmptyTimeAttackStats(): TimeAttackStats {
+  return {
+    bestScore: 0,
+    bestCombo: 0,
+    totalRuns: 0,
+    dailyChallengeLastCompletedDate: null,
+    dailyChallengeBestTimeMs: null,
+  };
+}
+
+export function sanitizeTimeAttackStats(raw: unknown): TimeAttackStats {
+  const base = createEmptyTimeAttackStats();
+  if (!raw || typeof raw !== 'object') return base;
+  const obj = raw as Record<string, unknown>;
+  const bestScore =
+    typeof obj.bestScore === 'number' && Number.isFinite(obj.bestScore)
+      ? Math.max(0, Math.min(9_999_999, Math.floor(obj.bestScore)))
+      : 0;
+  const bestCombo =
+    typeof obj.bestCombo === 'number' && Number.isFinite(obj.bestCombo)
+      ? Math.max(0, Math.min(99_999, Math.floor(obj.bestCombo)))
+      : 0;
+  const totalRuns =
+    typeof obj.totalRuns === 'number' && Number.isFinite(obj.totalRuns)
+      ? Math.max(0, Math.min(999_999, Math.floor(obj.totalRuns)))
+      : 0;
+  const dateRaw = obj.dailyChallengeLastCompletedDate;
+  const dailyChallengeLastCompletedDate =
+    typeof dateRaw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateRaw.trim())
+      ? dateRaw.trim()
+      : null;
+  const bestTimeRaw = obj.dailyChallengeBestTimeMs;
+  const dailyChallengeBestTimeMs =
+    typeof bestTimeRaw === 'number' && Number.isFinite(bestTimeRaw) && bestTimeRaw > 0
+      ? Math.max(100, Math.min(3_600_000, Math.round(bestTimeRaw)))
+      : null;
+  return {
+    bestScore,
+    bestCombo,
+    totalRuns,
+    dailyChallengeLastCompletedDate,
+    dailyChallengeBestTimeMs,
+  };
+}
+
 export function createEmptyGameState(settings?: GameSettings): GameState {
   return {
     selectedTeam: null,
@@ -548,6 +595,7 @@ export function createEmptyGameState(settings?: GameSettings): GameState {
     tutorialCompleted: false,
     tutorialStep: 0,
     labExperimentsCount: 0,
+    timeAttackStats: createEmptyTimeAttackStats(),
   };
 }
 
@@ -957,6 +1005,13 @@ export function hydrateSavePayload(raw: unknown): {
       ? Math.max(0, Math.min(999_999, Math.floor(parsed.labExperimentsCount)))
       : 0;
 
+  const timeAttackStats = sanitizeTimeAttackStats(parsed.timeAttackStats);
+  const hasTimeAttackProgress =
+    timeAttackStats.totalRuns > 0 ||
+    timeAttackStats.bestScore > 0 ||
+    timeAttackStats.bestCombo > 0 ||
+    timeAttackStats.dailyChallengeLastCompletedDate !== null;
+
   const hasMeaningfulProgress =
     selectedTeam !== null ||
     scrolls.length > 0 ||
@@ -968,6 +1023,7 @@ export function hydrateSavePayload(raw: unknown): {
     hasAchievements ||
     masteryXp > 0 ||
     labExperimentsCount > 0 ||
+    hasTimeAttackProgress ||
     visitedBiomes.length > 1 ||
     movedFromSpawn;
 
@@ -1003,6 +1059,7 @@ export function hydrateSavePayload(raw: unknown): {
       tutorialCompleted,
       tutorialStep,
       labExperimentsCount,
+      timeAttackStats,
     },
     session: {
       inProgressQuests,
@@ -1057,8 +1114,9 @@ export function buildStoredPayloadFromParts(
       Number.isFinite(gameState.labExperimentsCount)
         ? Math.max(0, Math.min(999_999, Math.floor(gameState.labExperimentsCount)))
         : 0,
+    timeAttackStats: sanitizeTimeAttackStats(gameState.timeAttackStats),
     session: { ...session },
-    version: 4,
+    version: 5,
     updatedAt: updatedAt ?? new Date().toISOString(),
   };
 }
@@ -1535,6 +1593,16 @@ export function validateImportedSaveJson(
     return {
       ok: false,
       error: 'Contagem de experiências do laboratório inválida no ficheiro importado.',
+    };
+  }
+
+  if (
+    candidatePayload.timeAttackStats !== undefined &&
+    !isPlainObject(candidatePayload.timeAttackStats)
+  ) {
+    return {
+      ok: false,
+      error: 'Estatísticas do Modo Contrarrelógio ("timeAttackStats") inválidas no ficheiro importado.',
     };
   }
 

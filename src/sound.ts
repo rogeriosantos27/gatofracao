@@ -753,6 +753,36 @@ export class SoundManager {
       }, n.delay);
     }
   }
+
+  public timeAttackComboNote(combo: number): void {
+    if (this.muted) return;
+    this.garantirContexto();
+    audioEngine.playTimeAttackComboNote(combo);
+  }
+
+  public timeAttackTimeBonus(): void {
+    if (this.muted) return;
+    this.garantirContexto();
+    audioEngine.playTimeAttackTimeBonus();
+  }
+
+  public timeAttackCountdownTick(secondsLeft: number): void {
+    if (this.muted) return;
+    this.garantirContexto();
+    audioEngine.playTimeAttackCountdownTick(secondsLeft);
+  }
+
+  public timeAttackSoftError(): void {
+    if (this.muted) return;
+    this.garantirContexto();
+    audioEngine.playTimeAttackSoftError();
+  }
+
+  public timeAttackNewRecordFanfare(): void {
+    if (this.muted) return;
+    this.garantirContexto();
+    audioEngine.playTimeAttackNewRecordFanfare();
+  }
 }
 
 export const Som = new SoundManager();

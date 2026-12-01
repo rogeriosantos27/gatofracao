@@ -20,6 +20,7 @@ import {
   CompassRoseIcon,
   SettingsGearIcon,
   FractionLabIcon,
+  ChronometerIcon,
 } from './GameIcons';
 
 interface GameHUDProps {
@@ -47,6 +48,7 @@ interface GameHUDProps {
   totalAchievementsCount?: number;
   onOpenWorldMap?: () => void;
   onOpenFractionLab?: () => void;
+  onOpenTimeAttack?: () => void;
   onOpenSettings?: () => void;
   onTriggerLuckyEmote?: () => void;
   isNarrowPortrait?: boolean;
@@ -87,6 +89,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   totalAchievementsCount = 9,
   onOpenWorldMap,
   onOpenFractionLab,
+  onOpenTimeAttack,
   onOpenSettings,
   onTriggerLuckyEmote,
   isNarrowPortrait = false,
@@ -296,6 +299,18 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             >
               <FractionLabIcon size={14} className="text-teal-300 shrink-0" />
               <span>Lab</span>
+            </button>
+          )}
+
+          {onOpenTimeAttack && (
+            <button
+              type="button"
+              onClick={onOpenTimeAttack}
+              className="game-btn-stone flex-1 min-h-[44px] px-2 rounded-xl flex items-center justify-center gap-1 text-[10px] font-display text-orange-100 border-orange-400/80 whitespace-nowrap"
+              aria-label="Abrir Modo Contrarrelógio"
+            >
+              <ChronometerIcon size={14} className="text-orange-300 shrink-0" />
+              <span>Relógio</span>
             </button>
           )}
 
@@ -569,7 +584,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
       </div>
 
       {/* ================= TOP-RIGHT: TROPHY BOOK, POTIONS & SYSTEM ================= */}
-      <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
+      <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1 sm:gap-1.5 max-w-[68%] sm:max-w-[72%]">
         {/* Botão Santuário (Cerimónia & Exploração Livre — visível após 7/7 ou Free Roam) */}
         {(freeRoamUnlocked || defeatedChampions.length >= 7) && onOpenShrineCeremony && (
           <button
@@ -579,7 +594,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             title="Abrir Cerimónia do Santuário, Rejogar Desafios e Viagem Rápida"
           >
             <SportScrollIcon biome="VILA" size={13} accentColor="#facc15" />
-            <span className="hidden sm:inline">Santuário</span>
+            <span className="hidden xl:inline">Santuário</span>
           </button>
         )}
 
@@ -588,11 +603,11 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
           <button
             type="button"
             onClick={onOpenWorldMap}
-            className="game-btn-stone px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[9px] sm:text-[10.5px] font-display tracking-wide cursor-pointer flex items-center gap-1.5 text-amber-100 border-amber-500/80 min-h-[40px] sm:min-h-[44px] whitespace-nowrap shrink-0"
+            className="game-btn-stone px-2 py-1 rounded-xl text-[9px] sm:text-[10px] font-display tracking-wide cursor-pointer flex items-center gap-1 text-amber-100 border-amber-500/80 min-h-[40px] sm:min-h-[44px] whitespace-nowrap shrink-0"
             title="Abrir Mapa-Múndi e Viagem Rápida [Atalho: M]"
           >
             <CompassRoseIcon size={13} className="text-amber-300 shrink-0" />
-            <span className="hidden sm:inline">Mapa</span>
+            <span className="hidden xl:inline">Mapa</span>
             <span className="hidden md:inline-flex game-keycap text-[7.5px] px-1 py-0.2">
               M
             </span>
@@ -604,11 +619,11 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
           <button
             type="button"
             onClick={onOpenMasteryJournal}
-            className="game-btn-stone px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[9px] sm:text-[10.5px] font-display tracking-wide cursor-pointer flex items-center gap-1.5 text-amber-100 border-amber-500/80 min-h-[40px] sm:min-h-[44px] whitespace-nowrap shrink-0"
+            className="game-btn-stone px-2 py-1 rounded-xl text-[9px] sm:text-[10px] font-display tracking-wide cursor-pointer flex items-center gap-1 text-amber-100 border-amber-500/80 min-h-[40px] sm:min-h-[44px] whitespace-nowrap shrink-0"
             title="Abrir Diário de Maestria das Frações [Atalho: J]"
           >
             <SacredScrollIcon size={13} className="text-yellow-300 shrink-0" />
-            <span className="hidden sm:inline">Diário</span>
+            <span className="hidden xl:inline">Diário</span>
             <span className="hidden md:inline-flex game-keycap text-[7.5px] px-1 py-0.2">
               J
             </span>
@@ -620,14 +635,31 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
           <button
             type="button"
             onClick={onOpenFractionLab}
-            className="game-btn-stone px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[9px] sm:text-[10.5px] font-display tracking-wide cursor-pointer flex items-center gap-1.5 text-teal-100 border-teal-400/80 min-h-[40px] sm:min-h-[44px] whitespace-nowrap shrink-0"
+            className="game-btn-stone px-2 py-1 rounded-xl text-[9px] sm:text-[10px] font-display tracking-wide cursor-pointer flex items-center gap-1 text-teal-100 border-teal-400/80 min-h-[40px] sm:min-h-[44px] whitespace-nowrap shrink-0"
             title="Abrir Laboratório Interativo de Frações [Atalho: L]"
             aria-label="Abrir Laboratório Interativo de Frações"
           >
             <FractionLabIcon size={13} className="text-teal-300 shrink-0" />
-            <span className="hidden sm:inline">Lab</span>
+            <span className="hidden xl:inline">Lab</span>
             <span className="hidden md:inline-flex game-keycap text-[7.5px] px-1 py-0.2">
               L
+            </span>
+          </button>
+        )}
+
+        {/* Botão Modo Contrarrelógio [T] */}
+        {onOpenTimeAttack && (
+          <button
+            type="button"
+            onClick={onOpenTimeAttack}
+            className="game-btn-stone px-2 py-1 rounded-xl text-[9px] sm:text-[10px] font-display tracking-wide cursor-pointer flex items-center gap-1 text-orange-100 border-orange-400/80 min-h-[40px] sm:min-h-[44px] whitespace-nowrap shrink-0"
+            title="Abrir Modo Contrarrelógio de Frações [Atalho: T]"
+            aria-label="Abrir Modo Contrarrelógio"
+          >
+            <ChronometerIcon size={13} className="text-orange-300 shrink-0" />
+            <span className="hidden xl:inline">Relógio</span>
+            <span className="hidden md:inline-flex game-keycap text-[7.5px] px-1 py-0.2">
+              T
             </span>
           </button>
         )}
@@ -637,7 +669,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
           <button
             type="button"
             onClick={onOpenAchievements}
-            className="game-btn-stone px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[9px] sm:text-[10.5px] font-display tracking-wide cursor-pointer flex items-center gap-1.5 text-yellow-200 border-yellow-500/75 min-h-[40px] sm:min-h-[44px] whitespace-nowrap shrink-0"
+            className="game-btn-stone px-2 py-1 rounded-xl text-[9px] sm:text-[10px] font-display tracking-wide cursor-pointer flex items-center gap-1 text-yellow-200 border-yellow-500/75 min-h-[40px] sm:min-h-[44px] whitespace-nowrap shrink-0"
             title={`Abrir Vitrine de Conquistas e Medalhas (${unlockedAchievementsCount}/${totalAchievementsCount})`}
           >
             <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 shrink-0" shapeRendering="crispEdges" aria-hidden="true">
@@ -646,7 +678,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               <rect x="5" y="5" width="6" height="6" fill="#fef08a" />
               <rect x="7" y="6" width="2" height="4" fill="#b45309" />
             </svg>
-            <span className="hidden xl:inline">Conquistas</span>
+            <span className="hidden 2xl:inline">Conquistas</span>
             <span className="font-mono font-bold text-amber-100 tabular-nums">
               {unlockedAchievementsCount}/{totalAchievementsCount}
             </span>
@@ -657,11 +689,11 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         <button
           type="button"
           onClick={() => openBook('TROPHIES')}
-          className="game-btn-stone px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[9px] sm:text-[10.5px] font-display tracking-wide cursor-pointer flex items-center gap-1.5 text-amber-200 border-amber-500/70 min-h-[40px] sm:min-h-[44px] whitespace-nowrap shrink-0"
+          className="game-btn-stone px-2 py-1 rounded-xl text-[9px] sm:text-[10px] font-display tracking-wide cursor-pointer flex items-center gap-1 text-amber-200 border-amber-500/70 min-h-[40px] sm:min-h-[44px] whitespace-nowrap shrink-0"
           title={`Abrir Livro de Registo — Galeria dos ${ISLAND_VILLAGERS.length} Troféus Secundários`}
         >
           <TrophyChaliceIcon size={13} className="text-amber-300 shrink-0" />
-          <span className="hidden sm:inline">Troféus</span>
+          <span className="hidden 2xl:inline">Troféus</span>
           <span className="font-mono font-bold text-amber-100 tabular-nums">
             {completedSideTrophiesCount}/{ISLAND_VILLAGERS.length}
           </span>

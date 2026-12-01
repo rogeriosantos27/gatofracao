@@ -60,6 +60,7 @@ import { ACHIEVEMENTS_CATALOG } from './achievementsSystem';
 import { SettingsModalOverlay, SettingsTab } from './components/SettingsModalOverlay';
 import { OnboardingGuideOverlay } from './components/OnboardingGuideOverlay';
 import { FractionLabOverlay } from './components/FractionLabOverlay';
+import { TimeAttackOverlay } from './components/TimeAttackOverlay';
 import {
   TUTORIAL_REWARD_MASTERY_XP,
   TUTORIAL_REWARD_POTIONS,
@@ -117,7 +118,15 @@ export default function App() {
   const soundMuted = settings.audio.muted;
 
   // Screen & Overlay States
-  const [screenState, setScreenState] = useState<ScreenState>('MENU');
+  const [screenState, setScreenState] = useState<ScreenState>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('autostart') === '1') {
+        return 'EXPLORACAO';
+      }
+    }
+    return 'MENU';
+  });
   const [showSettings, setShowSettings] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('AUDIO');
   const [showHelp, setShowHelp] = useState(false);
@@ -127,6 +136,7 @@ export default function App() {
   const [masteryJournalInitialTab, setMasteryJournalInitialTab] = useState<JournalTab>('OVERVIEW');
   const [showWorldMap, setShowWorldMap] = useState(false);
   const [showFractionLab, setShowFractionLab] = useState(false);
+  const [showTimeAttack, setShowTimeAttack] = useState(false);
   const [showTutorialStep3Challenge, setShowTutorialStep3Challenge] = useState(false);
   const [worldMapBiomeId, setWorldMapBiomeId] = useState<BiomeId>('PRACA_CENTRAL');
   const [activeChallengeIsTraining, setActiveChallengeIsTraining] = useState(false);
@@ -587,6 +597,7 @@ export default function App() {
     setShowShrineCeremony(false);
     setShowMasteryJournal(false);
     setShowFractionLab(false);
+    setShowTimeAttack(false);
     setShowSettings(false);
     setShowWorldMap(true);
   }, [getLiveBiomeId]);
@@ -598,8 +609,21 @@ export default function App() {
     setShowShrineCeremony(false);
     setShowMasteryJournal(false);
     setShowWorldMap(false);
+    setShowTimeAttack(false);
     setShowSettings(false);
     setShowFractionLab(true);
+  }, []);
+
+  const openTimeAttack = useCallback(() => {
+    Som.journalOpen();
+    setShowInventory(false);
+    setShowHelp(false);
+    setShowShrineCeremony(false);
+    setShowMasteryJournal(false);
+    setShowWorldMap(false);
+    setShowFractionLab(false);
+    setShowSettings(false);
+    setShowTimeAttack(true);
   }, []);
 
   const openSettingsModal = useCallback((tab: SettingsTab = 'AUDIO') => {
@@ -610,6 +634,7 @@ export default function App() {
     setShowMasteryJournal(false);
     setShowWorldMap(false);
     setShowFractionLab(false);
+    setShowTimeAttack(false);
     setSettingsInitialTab(tab);
     setShowSettings(true);
   }, []);
@@ -727,6 +752,8 @@ export default function App() {
         } else if (activeChallenge) {
           setActiveChallenge(null);
           setActiveChallengeIsTraining(false);
+        } else if (showTimeAttack) {
+          setShowTimeAttack(false);
         } else if (showFractionLab) {
           setShowFractionLab(false);
         } else if (showWorldMap) {
@@ -764,6 +791,7 @@ export default function App() {
         (screenState === 'EXPLORACAO' || screenState === 'DIALOGO') &&
         !showSettings &&
         !showFractionLab &&
+        !showTimeAttack &&
         !activeFocusedDrill &&
         !activeChallenge &&
         !showInventory &&
@@ -784,6 +812,7 @@ export default function App() {
         (screenState === 'EXPLORACAO' || screenState === 'DIALOGO') &&
         !showSettings &&
         !showFractionLab &&
+        !showTimeAttack &&
         !activeFocusedDrill &&
         !activeChallenge &&
         !showInventory &&
@@ -808,6 +837,7 @@ export default function App() {
         e.key.toLowerCase() === 'l' &&
         screenState === 'EXPLORACAO' &&
         !showSettings &&
+        !showTimeAttack &&
         !activeFocusedDrill &&
         !activeChallenge &&
         !showInventory &&
@@ -828,10 +858,35 @@ export default function App() {
           return next;
         });
       } else if (
+        e.key.toLowerCase() === 't' &&
+        screenState === 'EXPLORACAO' &&
+        !showSettings &&
+        !showFractionLab &&
+        !activeFocusedDrill &&
+        !activeChallenge &&
+        !showInventory &&
+        !showHelp &&
+        !showShrineCeremony &&
+        !showWorldMap &&
+        !showMasteryJournal &&
+        !showTutorialStep3Challenge
+      ) {
+        e.preventDefault();
+        setShowTimeAttack((prev) => {
+          const next = !prev;
+          if (next) {
+            Som.journalOpen();
+          } else {
+            Som.click();
+          }
+          return next;
+        });
+      } else if (
         e.key.toLowerCase() === 'p' &&
         screenState === 'EXPLORACAO' &&
         !showSettings &&
         !showFractionLab &&
+        !showTimeAttack &&
         !showInventory &&
         !showHelp &&
         !showShrineCeremony &&
@@ -848,6 +903,7 @@ export default function App() {
   }, [
     showSettings,
     showFractionLab,
+    showTimeAttack,
     activeFocusedDrill,
     activeChallenge,
     showWorldMap,
@@ -1313,6 +1369,13 @@ export default function App() {
   const handleStartCombat = () => {
     if (!activeNpc) return;
 
+    if (activeNpc.isTimeAttackHost) {
+      setScreenState('EXPLORACAO');
+      setActiveNpc(null);
+      openTimeAttack();
+      return;
+    }
+
     if (activeNpc.isShrineAltar || activeNpc.isShrineGuardian) {
       if (defeatedChampions.length >= 7) {
         setScreenState('EXPLORACAO');
@@ -1741,6 +1804,11 @@ export default function App() {
                 onCompleteDelivery={handleCompleteDelivery}
                 onSolveVillagerFraction={handleSolveVillagerFraction}
                 freeRoamUnlocked={freeRoamUnlocked}
+                onOpenTimeAttack={() => {
+                  setScreenState('EXPLORACAO');
+                  setActiveNpc(null);
+                  openTimeAttack();
+                }}
                 onOpenShrineCeremony={
                   defeatedChampions.length >= 7
                     ? () => {
@@ -2065,7 +2133,8 @@ export default function App() {
             (screenState === 'EXPLORACAO' || screenState === 'DIALOGO') &&
             !showInventory &&
             !showWorldMap &&
-            !showFractionLab
+            !showFractionLab &&
+            !showTimeAttack
               ? biomeBannerZone
               : null
           }
@@ -2134,6 +2203,7 @@ export default function App() {
             totalAchievementsCount={ACHIEVEMENTS_CATALOG.length}
             onOpenWorldMap={openWorldMap}
             onOpenFractionLab={openFractionLab}
+            onOpenTimeAttack={openTimeAttack}
             onUsePotion={triggerUsePotion}
             onOpenHelp={() => setShowHelp(true)}
             onOpenPause={() => openInventoryOverlay('ALL')}
@@ -2168,6 +2238,7 @@ export default function App() {
             showMasteryJournal ||
             showWorldMap ||
             showFractionLab ||
+            showTimeAttack ||
             showTutorialStep3Challenge ||
             activeFocusedDrill !== null ||
             activeChallenge !== null
@@ -2239,6 +2310,7 @@ export default function App() {
             showMasteryJournal ||
             showWorldMap ||
             showFractionLab ||
+            showTimeAttack ||
             activeFocusedDrill !== null ||
             activeChallenge !== null
           }
@@ -2295,6 +2367,7 @@ export default function App() {
             !showMasteryJournal &&
             !showWorldMap &&
             !showFractionLab &&
+            !showTimeAttack &&
             !showTutorialStep3Challenge &&
             activeFocusedDrill === null &&
             activeChallenge === null
@@ -2328,6 +2401,11 @@ export default function App() {
         {/* Laboratório Interativo de Frações (Sandbox Visual) */}
         {showFractionLab && (
           <FractionLabOverlay onClose={() => setShowFractionLab(false)} />
+        )}
+
+        {/* Modo Contrarrelógio & Desafios Rápidos */}
+        {showTimeAttack && (
+          <TimeAttackOverlay onClose={() => setShowTimeAttack(false)} />
         )}
 
         {/* Diário de Maestria das Frações e Diagnóstico por Conceito */}

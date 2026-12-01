@@ -36,7 +36,7 @@ export interface HubColliderBox {
 
 export interface ShrineInteractiveTarget {
   id: string;
-  kind: 'SHRINE_ALTAR' | 'SHRINE_GUARDIAN';
+  kind: 'SHRINE_ALTAR' | 'SHRINE_GUARDIAN' | 'TIME_ATTACK_HOST';
   worldX: number;
   worldY: number;
   promptYOffset: number;
@@ -120,11 +120,18 @@ export class HubLandmarksManager {
     sortY: 2078,
   };
 
+  // Cronometrista Tokei + Placa de Contrarrelógio na Praça Central (ala leste da praça, livre de NPCs)
+  public readonly timeAttackHostPos = {
+    x: 3074,
+    sortY: 2244,
+  };
+
   // Sprites offscreen 16-bits em cache
   private medallionSprite: HTMLCanvasElement;
   private sanctuaryTerraceSprite: HTMLCanvasElement;
   private shrineAltarSprite: HTMLCanvasElement;
   private shrineGuardianSprite: HTMLCanvasElement;
+  private timeAttackHostSprite: HTMLCanvasElement;
   private toriiLeftPillarSprite: HTMLCanvasElement;
   private toriiRightPillarSprite: HTMLCanvasElement;
   private toriiOverheadSprite: HTMLCanvasElement;
@@ -154,6 +161,7 @@ export class HubLandmarksManager {
     this.sanctuaryTerraceSprite = this.buildSanctuaryTerraceSprite();
     this.shrineAltarSprite = this.buildShrineAltarSprite();
     this.shrineGuardianSprite = this.buildShrineGuardianSprite();
+    this.timeAttackHostSprite = this.buildTimeAttackHostSprite();
     this.toriiLeftPillarSprite = this.buildToriiPillarSprite(false);
     this.toriiRightPillarSprite = this.buildToriiPillarSprite(true);
     this.toriiOverheadSprite = this.buildToriiOverheadSprite();
@@ -335,6 +343,14 @@ export class HubLandmarksManager {
       x: this.shrineGuardianPos.x + 12,
       y: this.shrineGuardianPos.sortY - 12,
       width: 24,
+      height: 12,
+    });
+
+    // Cronometrista Tokei & Placa de Desafios Contrarrelógio
+    this.hitboxes.push({
+      x: this.timeAttackHostPos.x + 10,
+      y: this.timeAttackHostPos.sortY - 12,
+      width: 28,
       height: 12,
     });
   }
@@ -747,6 +763,39 @@ export class HubLandmarksManager {
       });
     }
 
+    // 6. Cronometrista Tokei & Placa de Contrarrelógio na Praça Central
+    {
+      const w = this.timeAttackHostSprite.width * PIXEL_SCALE; // 48
+      const h = this.timeAttackHostSprite.height * PIXEL_SCALE; // 66
+      const topY = this.timeAttackHostPos.sortY - h;
+
+      entities.push({
+        id: 'hub_time_attack_host',
+        x: this.timeAttackHostPos.x,
+        y: topY,
+        width: w,
+        height: h,
+        sortY: this.timeAttackHostPos.sortY,
+        hitbox: { offsetX: 10, offsetY: h - 12, width: 28, height: 12 },
+        occludable: false,
+        shadowRadiusX: 16,
+        render: (ctx, timeMs) => {
+          ctx.save();
+          ctx.imageSmoothingEnabled = false;
+          const sx = Math.round(this.timeAttackHostPos.x - camera.x);
+          const sy = Math.round(topY - camera.y);
+          ctx.drawImage(this.timeAttackHostSprite, sx, sy, w, h);
+
+          // Brilho pulsante discreto no cronómetro dourado
+          const pulse = 0.55 + Math.sin(timeMs * 0.006) * 0.35;
+          ctx.globalAlpha = pulse;
+          ctx.fillStyle = '#fde047';
+          ctx.fillRect(sx + 38, sy + 14, 4, 4);
+          ctx.restore();
+        },
+      });
+    }
+
     return entities;
   }
 
@@ -1023,6 +1072,51 @@ export class HubLandmarksManager {
           npc: t.npc,
         };
       }
+    }
+    return null;
+  }
+
+  public getTimeAttackTarget(): ShrineInteractiveTarget {
+    const npc: NPC = {
+      nome: 'Cronometrista Tokei',
+      x: this.timeAttackHostPos.x + 8,
+      y: this.timeAttackHostPos.sortY - 40,
+      color: '#1d4ed8',
+      mask: 'time_keeper',
+      biome: 'VILA',
+      isTimeAttackHost: true,
+      dialogue: [
+        {
+          speaker: 'NPC',
+          speakerName: 'Cronometrista Tokei',
+          text: 'Tic-tac, Lucky! Sou o guardião da Placa Contrarrelógio. Pronto para testar a tua rapidez mental em Corrida 60s ou no Desafio Diário?',
+        },
+      ],
+    };
+
+    return {
+      id: 'hub_time_attack_host',
+      kind: 'TIME_ATTACK_HOST',
+      worldX: this.timeAttackHostPos.x + 24,
+      worldY: this.timeAttackHostPos.sortY - 14,
+      promptYOffset: 60,
+      radius: 62,
+      actionLabel: 'DESAFIAR',
+      npc,
+    };
+  }
+
+  public findClickedTimeAttackTarget(
+    worldX: number,
+    worldY: number
+  ): { x: number; y: number; npc: NPC } | null {
+    const t = this.getTimeAttackTarget();
+    if (Math.hypot(worldX - t.worldX, worldY - (t.worldY - 12)) < 42) {
+      return {
+        x: t.worldX - 16,
+        y: t.worldY + 28,
+        npc: t.npc,
+      };
     }
     return null;
   }
@@ -1633,6 +1727,34 @@ export class HubLandmarksManager {
     px(ctx, 13, 3, 1, 18, '#78350f');
     px(ctx, 12, 2, 3, 3, '#facc15');
     px(ctx, 13, 3, 1, 1, '#fef08a');
+
+    return canvas;
+  }
+
+  private buildTimeAttackHostSprite(): HTMLCanvasElement {
+    const w = 16; // 48px
+    const h = 22; // 66px
+    const { canvas, ctx } = createPixelBuffer(w, h);
+
+    // Manto índigo & cinto âmbar do Cronometrista Tokei
+    px(ctx, 3, 10, 8, 11, '#0f172a');
+    px(ctx, 4, 11, 6, 9, '#1d4ed8');
+    px(ctx, 4, 15, 6, 2, '#f59e0b');
+    px(ctx, 6, 15, 2, 2, '#fef08a');
+
+    // Cabeça & óculos dourados de cronometrista
+    px(ctx, 4, 4, 6, 7, '#0f172a');
+    px(ctx, 5, 5, 4, 5, '#fde68a');
+    px(ctx, 4, 3, 6, 2, '#1e3a8a');
+    px(ctx, 5, 5, 4, 1, '#f59e0b');
+    px(ctx, 5, 7, 1, 1, '#1e293b');
+    px(ctx, 8, 7, 1, 1, '#1e293b');
+
+    // Placa/Suporte de Cronómetro ao lado direito
+    px(ctx, 12, 9, 2, 12, '#78350f');
+    px(ctx, 11, 4, 4, 5, '#b45309');
+    px(ctx, 12, 5, 2, 3, '#fef3c7');
+    px(ctx, 12, 3, 2, 1, '#facc15');
 
     return canvas;
   }

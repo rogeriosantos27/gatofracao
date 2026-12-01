@@ -739,7 +739,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         if (
           prev?.nome === targetNpc?.nome &&
           prev?.villagerId === targetNpc?.villagerId &&
-          prev?.isSignpost === targetNpc?.isSignpost
+          prev?.isSignpost === targetNpc?.isSignpost &&
+          prev?.isTimeAttackHost === targetNpc?.isTimeAttackHost
         ) {
           return prev;
         }
@@ -2739,8 +2740,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             freeRoamUnlockedRef.current
           )
         : null;
-    const villagerClickTarget =
+    const timeAttackClickTarget =
       !foundNpc && !campClickTarget && !shrineClickTarget
+        ? mapManager.hubLandmarks.findClickedTimeAttackTarget(worldX, worldY)
+        : null;
+    const villagerClickTarget =
+      !foundNpc && !campClickTarget && !shrineClickTarget && !timeAttackClickTarget
         ? mapManager.villagerManager.findClickedVillager(
             worldX,
             worldY,
@@ -2749,7 +2754,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           )
         : null;
     const signpostClickTarget =
-      !foundNpc && !campClickTarget && !shrineClickTarget && !villagerClickTarget
+      !foundNpc && !campClickTarget && !shrineClickTarget && !timeAttackClickTarget && !villagerClickTarget
         ? mapManager.interactionManager.findClickedSignpost(worldX, worldY, mapManager)
         : null;
 
@@ -2757,6 +2762,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       ? campClickTarget.x
       : shrineClickTarget
       ? shrineClickTarget.x
+      : timeAttackClickTarget
+      ? timeAttackClickTarget.x
       : villagerClickTarget
       ? villagerClickTarget.x
       : signpostClickTarget
@@ -2766,6 +2773,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       ? campClickTarget.y
       : shrineClickTarget
       ? shrineClickTarget.y
+      : timeAttackClickTarget
+      ? timeAttackClickTarget.y
       : villagerClickTarget
       ? villagerClickTarget.y
       : signpostClickTarget
@@ -2780,6 +2789,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       targetNpc:
         foundNpc ??
         shrineClickTarget?.npc ??
+        timeAttackClickTarget?.npc ??
         villagerClickTarget?.npc ??
         signpostClickTarget?.npc ??
         null,
